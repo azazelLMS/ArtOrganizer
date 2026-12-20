@@ -1,0 +1,111 @@
+# ArtOrganizer（美术整理）— All-in-One Art Asset Manager
+
+**ArtOrganizer（美术整理）** 是一款专为像素风与独立游戏美术资产打造的 **Windows 离线只读审片与管理工具**（WPF + WebView2 + .NET 10），零文件锁、零写入污染，支持同时浏览多套美术资产库、`图片说明.md` 文档与动图精灵表。
+
+---
+
+## 核心特性
+
+- **100% 只读、零文件锁**：所有图片与文档均采用 `FileShare.ReadWrite | FileShare.Delete` 共享只读访问，绝不修改、移动或占用资产目录中的文件，方便与外部画图工具、游戏引擎（Unity / Godot）或自动化出图脚本并行工作。
+- **实时变更自动刷新**：内置 `400 ms` 防抖目录监听器，资产库新增、覆盖或删除文件时自动同步视图，自动忽略 `.git`、`__pycache__`、`node_modules` 等缓存目录（可一键切换显示隐藏目录）。
+- **纯字节头格式识别与动图解析**：不依赖文件扩展名，直接通过二进制魔数识别 `PNG`、`GIF`、`WEBP`（含动画 WebP `VP8X` / `ANMF` 帧数与帧时）、`JPG`，准确读取尺寸、色彩类型、帧数与时长，并能识别后缀伪装文件。
+- **双模主视图（文档视图 + 网格画廊）**：
+  - **文档视图**：离线渲染根目录及各子项目的 `图片说明.md`（支持 UTF-8 / UTF-8-SIG / GB18030 自动解码），内置路径芯片解析、大括号展开（如 `{left,mid,right}` 与笛卡尔组合）、整数范围展开（`1..6`）、后缀简写与无表头表格修复，悬停预览缩略图、断链安全提示不崩溃。
+  - **网格画廊**：支持按格式 / 动图 / 已登记状态筛选，支持按名称、修改时间、像素尺寸、文件体积排序与子目录分组，无文档的历史项目同样自动扫描纳入。
+- **像素级检视面板与全屏灯箱**：
+  - 严格 `Nearest-Neighbor` 无模糊缩放（`适应` / `1×` / `2×` / `4×` / `8×` + 滚轮缩放 + 拖拽平移）、高分屏整数物理像素 `DPR` 对齐、`≥ 4×` 叠加 `1px` 像素网格。
+  - **智能去底（柔 / 中 / 强）**：针对带纯色底的参考图/预览图自动执行四边 Flood-Fill 去底与轻量去紫边；原生透明图自动识别不误伤，可随时切回原图对比。
+  - **动图逐帧定格**：单按 `Ctrl`（不误触 `Ctrl+F` 等组合键）即可暂停/继续当前播放帧，支持 `重播` 及四色舞台背景（深蓝 / 棋盘格 / 亮白查紫边 / 纯黑查发光）。
+  - **一键定位与路径复制**：支持在 Windows 资源管理器中高亮选中文件、打开所在目录、默认程序打开，以及复制绝对路径 / 项目相对路径 / Markdown 引用。
+- **WebView2 自动降级保护**：优先在原生无边框暗色窗体中以 WebView2 虚拟域（`https://app.local/`）离线运行；若本机缺少 WebView2 Runtime，自动回落至带鉴权令牌的 `127.0.0.1` 本地回环服务并在默认浏览器中打开。
+
+---
+
+## 架构概览
+
+```text
+MeishuGuanli.sln
+├── src/MeishuGuanli/
+│   ├── MainWindow.xaml(.cs)        # WPF 原生无边框窗口、DWM 暗色圆角适配、WebView2 宿主与窗口 RPC
+│   ├── Assets/MeishuGuanli.ico     # 多分辨率应用图标（16/24/32/48/64/128/256 px RGBA）
+│   ├── Core/
+│   │   ├── AssetAppController.cs   # 应用主控制器与前后端 JSON-RPC 分发
+│   │   ├── AssetScanner.cs         # 只读递归扫描、忽略规则与项目聚合
+│   │   ├── ImageHeaderReader.cs    # PNG / GIF / WebP / JPEG 纯字节头与动图帧解析
+│   │   ├── MarkdownService.cs      # Markdig 渲染、路径芯片展开与断链安全处理
+│   │   ├── ThumbnailService.cs     # 缩略图按需生成与缓存（小像素图与动图直通原图）
+│   │   ├── FileWatcherService.cs   # 防抖目录监听
+│   │   ├── FallbackHttpServer.cs   # 无 WebView2 环境下的本机回环降级服务
+│   │   ├── AppSettingsStore.cs     # 多库配置与便携模式（portable.flag）存储
+│   │   ├── ShellLauncher.cs        # 资源管理器高亮定位与外部链接打开
+│   │   └── TextEncodingHelper.cs   # 零锁读取与 UTF-8 / GB18030 编码检测
+│   └── wwwroot/                    # 内嵌单文件前端资源（index.html / styles.css / app.js）
+└── tests/MeishuGuanli.Tests/       # xUnit 单元测试与只读回归测试
+```
+
+---
+
+## 快速开始
+
+### 方式一：直接下载 Release 单文件 EXE（推荐）
+
+1. 前往本仓库的 **Releases** 页面下载 `MeishuGuanli.exe`（轻量单文件版，约 2.3 MB）。
+2. **运行环境要求（Windows 10 / 11 x64）**：
+   - [.NET 10.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)（轻量单文件版依赖系统已安装的 .NET 10 桌面运行时）。
+   - **Microsoft Edge WebView2 Runtime**（Windows 11 默认内置；未安装时软件会自动启用本地浏览器降级模式，依然可用全部功能）。
+3. 双击运行 `MeishuGuanli.exe`，在顶部命令栏点击 **「添加目录」** 选择任意本地美术资产文件夹即可开始浏览。
+
+#### 配置与缓存存储（便携模式 `portable.flag`）
+
+- **默认模式**：配置（`settings.json`）、缩略图缓存与 WebView2 用户数据保存在 `%LOCALAPPDATA%\MeishuGuanli\`，不会污染资产目录。
+- **便携模式**：在 `MeishuGuanli.exe` 同目录下新建一个空文件 **`portable.flag`**，软件将自动把全部配置与缓存改存在 EXE 同级的 `Data\` 目录中，适合随 U 盘或云盘目录整体携带。
+
+---
+
+### 方式二：从源码构建与发布
+
+前置环境：Windows 10 / 11 x64 + [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+
+```powershell
+# 1. 克隆仓库
+git clone https://github.com/<your-username>/ArtOrganizer.git
+cd ArtOrganizer
+
+# 2. 编译解决方案
+dotnet build MeishuGuanli.sln
+
+# 3. 运行单元测试
+dotnet test MeishuGuanli.sln
+
+# 4. 发布轻量单文件 EXE（依赖系统 .NET 10 Desktop Runtime）
+dotnet publish src/MeishuGuanli/MeishuGuanli.csproj `
+  -c Release -r win-x64 --no-self-contained `
+  -p:PublishSingleFile=true `
+  -p:IncludeNativeLibrariesForSelfExtract=true `
+  -p:DebugType=none -p:DebugSymbols=false `
+  -p:AllowedReferenceRelatedFileExtensions=none `
+  -o dist
+```
+
+如需打包**无需预装 .NET 运行时的独立自包含单文件版**，可将 `--no-self-contained` 替换为 `--self-contained true`。
+
+---
+
+## 常用快捷键
+
+| 快捷键 | 作用 |
+|---|---|
+| `Ctrl+F` 或 `/` | 聚焦搜索框（按文件名、路径、项目名或文档说明检索） |
+| 单按 `Ctrl` | 暂停 / 继续当前动图（定格当前帧，不误触组合键） |
+| `F5` | 手动刷新并重新扫描当前资产库 |
+| `←` / `→` | 切换上一张 / 下一张图片 |
+| `Esc` | 关闭全屏灯箱 / 收起弹出菜单 |
+| `F` / `0` / `1` / `2` / `4` / `8` | 灯箱内一键切换适应或整数倍缩放 |
+| `G` | 灯箱内开/关像素网格线 |
+
+---
+
+## 文档导航
+
+- **[使用教学.md](./使用教学.md)**：三栏界面详解、像素去底与查紫边技巧、全屏灯箱与高频工作流指南。
+- **[PLAN.md](./PLAN.md)**：架构设计说明、技术选型与功能规格。

@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>美术管理 — MeishuGuanli</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Toolbar -->
+    <header id="topbar" class="topbar">
+      <div class="topbar-left">
+        <div class="brand" title="美术管理 MeishuGuanli — 只读像素与游戏美术资产审片台">
+          <svg class="brand-mark" width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="6.5" height="6.5" rx="1.5" fill="#4c8bf5" />
+            <rect x="10" y="1.5" width="6.5" height="6.5" rx="1.5" fill="#eceef2" fill-opacity="0.22" />
+            <rect x="1.5" y="10" width="6.5" height="6.5" rx="1.5" fill="#eceef2" fill-opacity="0.22" />
+            <rect x="10" y="10" width="6.5" height="6.5" rx="1.5" fill="#eceef2" fill-opacity="0.58" />
+          </svg>
+          <span class="brand-title">美术管理</span>
+        </div>
+
+        <div class="topbar-divider" aria-hidden="true"></div>
+
+        <div class="library-controls">
+          <select id="librarySelect" class="select-input library-select" title="切换资产库根目录"></select>
+          <button id="addLibraryBtn" type="button" class="btn btn-secondary" title="添加新的资产库根目录">
+            <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.25v9.5M3.25 8h9.5"/></svg>
+            <span class="btn-label">添加目录</span>
+          </button>
+          <button id="removeLibraryBtn" type="button" class="btn btn-ghost btn-icon-only hidden" title="从列表中移除当前目录（不删除磁盘文件）" aria-label="移除当前目录">
+            <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75V4.5M5 4.5l.5 8.25a1 1 0 0 0 1 .75h3a1 1 0 0 0 1-.75L11 4.5"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="search-box">
+        <svg class="search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="M10.75 10.75L14 14"/></svg>
+        <input id="searchInput" type="text" placeholder="搜索文件名、路径、项目或说明..." autocomplete="off" />
+        <kbd id="searchKbdHint" class="kbd-hint" aria-hidden="true">Ctrl+F</kbd>
+        <button id="clearSearchBtn" type="button" class="search-clear hidden" title="清空搜索" aria-label="清空搜索">
+          <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <label id="showHiddenLabel" class="toggle-pill" title="是否扫描点开头隐藏目录（如 .forge）及忽略目录（如 游戏动画-长期记忆）">
+          <input id="showHiddenToggle" type="checkbox" />
+          <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.75 8s2.25-4 6.25-4 6.25 4 6.25 4-2.25 4-6.25 4-6.25-4-6.25-4z"/><circle cx="8" cy="8" r="1.75"/></svg>
+          <span>显示隐藏</span>
+        </label>
+
+        <button id="refreshBtn" type="button" class="btn btn-ghost" title="立即重新扫描目录 (F5)">
+          <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.45-3.72"/><path d="M13.5 2.75v2.75h-2.75"/></svg>
+          <span class="btn-label">刷新</span>
+        </button>
+
+        <span id="statusBadge" class="status-badge" title="实时只读监控中（零文件锁）">就绪</span>
+
+        <button id="togglePreviewBtn" type="button" class="btn btn-ghost" title="展开/收起右侧检视面板">
+          <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.75" y="2.5" width="12.5" height="11" rx="1.75"/><path d="M10.25 2.5v11"/></svg>
+          <span class="btn-label">检视</span>
+        </button>
+      </div>
+
+      <!-- Custom Borderless Window Controls (WebView2 only) -->
+      <div id="windowControls" class="window-controls hidden" role="group" aria-label="窗口控制">
+        <div class="win-controls-divider" aria-hidden="true"></div>
+        <button id="winMinBtn" type="button" class="win-btn" title="最小化" aria-label="最小化">
+          <svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><path d="M0 5.5H10" /></svg>
+        </button>
+        <button id="winMaxBtn" type="button" class="win-btn" title="最大化" aria-label="最大化">
+          <svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" /></svg>
+        </button>
+        <button id="winCloseBtn" type="button" class="win-btn win-btn-close" title="关闭" aria-label="关闭">
+          <svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linecap="square" aria-hidden="true"><path d="M1 1L9 9M9 1L1 9" /></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Pane Workspace -->
+    <div class="workspace">
+      <!-- Left Sidebar: Project Tree -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+          <span>项目目录</span>
+          <span id="sidebarStats" class="muted-small tabular"></span>
+        </div>
+        <div id="projectTree" class="project-tree"></div>
+      </aside>
+
+      <!-- Center: Dual Mode Document / Virtual Gallery -->
+      <main class="center-pane">
+        <!-- Row 1: Header -->
+        <div class="center-header">
+          <div class="center-title-group">
+            <div class="center-title-row">
+              <h1 id="currentViewTitle">根目录总览</h1>
+              <span id="currentViewMeta" class="meta-pill tabular"></span>
+              <div id="subfolderBreadcrumb" class="breadcrumb hidden">
+                <span id="subfolderBreadcrumbText"></span>
+                <button id="clearSubfolderBtn" type="button" title="返回整个项目" aria-label="清除子目录筛选">
+                  <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </button>
+              </div>
+            </div>
+            <div id="currentViewSubtitle" class="center-subtitle"></div>
+          </div>
+
+          <div class="center-controls">
+            <div class="segmented" id="viewModeSwitch" role="tablist" aria-label="视图模式">
+              <button type="button" class="seg-btn active" data-mode="doc" role="tab" aria-selected="true">
+                <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
+                <span>文档视图</span>
+              </button>
+              <button type="button" class="seg-btn" data-mode="gallery" role="tab" aria-selected="false">
+                <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+                <span>网格画廊</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 2: Filter & Gallery Controls Strip -->
+        <div class="filter-strip">
+          <div class="filter-pills" id="filterPills" role="group" aria-label="资产类型筛选">
+            <button type="button" class="pill active" data-filter="all">全部</button>
+            <button type="button" class="pill" data-filter="PNG">PNG</button>
+            <button type="button" class="pill" data-filter="GIF">GIF</button>
+            <button type="button" class="pill" data-filter="WEBP">WebP</button>
+            <button type="button" class="pill" data-filter="animated">仅动图</button>
+            <button type="button" class="pill" data-filter="JPG">JPG</button>
+            <button type="button" class="pill" data-filter="documented">已登记</button>
+          </div>
+
+          <div id="galleryControls" class="gallery-controls hidden">
+            <select id="sortSelect" class="select-input compact" title="排序方式">
+              <option value="name">按名称</option>
+              <option value="mtime">按修改时间</option>
+              <option value="pixels">按像素尺寸</option>
+              <option value="size">按文件体积</option>
+            </select>
+
+            <label class="toggle-wrap compact" title="按子目录分组显示">
+              <input id="groupByFolderToggle" type="checkbox" />
+              <span>分组</span>
+            </label>
+
+            <div class="strip-divider" aria-hidden="true"></div>
+
+            <div class="segmented compact" id="densitySwitch" title="画廊卡片密度">
+              <button type="button" class="seg-btn" data-density="compact">紧凑</button>
+              <button type="button" class="seg-btn active" data-density="standard">标准</button>
+              <button type="button" class="seg-btn" data-density="large">大图</button>
+            </div>
+
+            <div class="gallery-bg-wrap">
+              <span class="gallery-bg-label">底色</span>
+              <div class="gallery-bg-group" id="galleryBgSwatches" title="画廊缩略图底色">
+                <button type="button" class="swatch-btn active" data-gbg="default" title="中性暗底 #111214" aria-label="中性暗底"><span class="swatch sw-graphite"></span></button>
+                <button type="button" class="swatch-btn" data-gbg="checker" title="透明棋盘格" aria-label="透明棋盘格"><span class="swatch sw-checker"></span></button>
+                <button type="button" class="swatch-btn" data-gbg="deep-blue" title="深蓝 #0e2146" aria-label="深蓝底色"><span class="swatch sw-blue"></span></button>
+                <button type="button" class="swatch-btn" data-gbg="light" title="亮白 #f5f7fa（专查紫边残影）" aria-label="亮白底色"><span class="swatch sw-light"></span></button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Document View -->
+        <section id="docView" class="doc-view">
+          <div id="docSummaryBar" class="doc-summary-bar hidden"></div>
+          <article id="docContent" class="md-content"></article>
+        </section>
+
+        <!-- Virtual Gallery View -->
+        <section id="galleryView" class="gallery-view hidden" data-gbg="default">
+          <div id="gallerySummaryBanner" class="gallery-summary-banner hidden"></div>
+          <div id="galleryScrollContainer" class="gallery-scroll">
+            <div id="galleryVirtualSpacer" class="gallery-virtual-spacer">
+              <div id="galleryVirtualLayer" class="gallery-virtual-layer"></div>
+            </div>
+            <div id="galleryEmptyState" class="empty-state hidden">没有符合当前搜索或筛选条件的图片</div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Draggable Splitter -->
+      <div id="rightSplitter" class="splitter preview-collapsed" title="拖拽调整右侧检视面板宽度"></div>
+
+      <!-- Right Detail Preview Panel -->
+      <aside id="previewPane" class="preview-pane preview-collapsed">
+        <div id="previewEmpty" class="preview-empty">
+          <div class="preview-empty-header">
+            <span class="preview-empty-label">资产检视</span>
+            <button id="closeEmptyPreviewBtn" type="button" class="icon-btn" title="收起检视面板" aria-label="收起检视面板">
+              <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+          </div>
+          <div class="preview-empty-body">
+            <div class="preview-empty-icon">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="3"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="M21 15l-5-5L5 21"/>
+              </svg>
+            </div>
+            <div class="preview-empty-title">点击任意图片或文档路径预览</div>
+            <div class="preview-empty-sub">支持 Nearest-Neighbor 整数倍像素无糊缩放、GIF / 动画 WebP 原生播放、一键定位资源管理器</div>
+          </div>
+        </div>
+
+        <div id="previewContent" class="preview-content hidden">
+          <!-- Compact Inspector Header -->
+          <div class="preview-header">
+            <div class="preview-nav-group">
+              <button id="prevAssetBtn" type="button" class="icon-btn" title="上一张 (←)" aria-label="上一张">
+                <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg>
+              </button>
+              <button id="nextAssetBtn" type="button" class="icon-btn" title="下一张 (→)" aria-label="下一张">
+                <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+              </button>
+              <span id="previewIndexCounter" class="index-counter tabular"></span>
+            </div>
+            <div id="previewHeaderTitle" class="preview-header-title"></div>
+            <button id="closePreviewBtn" type="button" class="icon-btn" title="收起检视面板" aria-label="收起检视面板">
+              <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+            </button>
+          </div>
+
+          <!-- Unified Pixel Toolbar -->
+          <div class="preview-toolbar">
+            <div class="zoom-group" id="zoomButtons">
+              <button type="button" class="mini-btn active" data-zoom="fit">适应</button>
+              <button type="button" class="mini-btn tabular" data-zoom="1">1×</button>
+              <button type="button" class="mini-btn tabular" data-zoom="2">2×</button>
+              <button type="button" class="mini-btn tabular" data-zoom="4">4×</button>
+              <button type="button" class="mini-btn tabular" data-zoom="8">8×</button>
+            </div>
+            <div class="preview-tools-right">
+              <button id="dprAlignBtn" type="button" class="mini-btn active" title="按屏幕 devicePixelRatio 物理整数倍校准，防止 125%/150% DPI 像素粗细不均">DPR</button>
+              <button id="pixelGridBtn" type="button" class="mini-btn" title="显示/隐藏像素网格线（缩放不足时自动切至 4×）">
+                <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5.5h12M2 10.5h12M5.5 2v12M10.5 2v12"/></svg>
+                <span>网格</span>
+              </button>
+              <button id="pauseAnimBtn" type="button" class="mini-btn" title="按住 Ctrl 瞬时暂停，松开恢复；点击锁定暂停" aria-pressed="false" disabled>
+                <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5.5 3.25v9.5M10.5 3.25v9.5"/></svg>
+                <span>暂停</span>
+              </button>
+              <button id="resetAnimBtn" type="button" class="mini-btn hidden" title="重新从第 1 帧播放动图">
+                <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.4-3.47"/><path d="M3 2.5v3h3"/></svg>
+                <span>重播</span>
+              </button>
+              <button id="lightboxBtn" type="button" class="mini-btn icon-only" title="全屏灯箱预览 (双击画面也可进入)" aria-label="全屏灯箱预览">
+                <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Background Swatches, Smart Key & Zoom Readout -->
+          <div class="bg-bar">
+            <div class="bg-bar-group">
+              <span class="bg-label">画布底色</span>
+              <div class="bg-swatches" id="bgButtons">
+                <button type="button" class="bg-btn active" data-bg="deep-blue" title="深蓝 #0e2146（匹配 bao li 地图底色）"><span class="swatch sw-blue"></span><span>深蓝</span></button>
+                <button type="button" class="bg-btn" data-bg="checker" title="透明棋盘格"><span class="swatch sw-checker"></span><span>棋盘</span></button>
+                <button type="button" class="bg-btn" data-bg="light" title="亮白 #f5f7fa（专查品红与紫边残影）"><span class="swatch sw-light"></span><span>亮白</span></button>
+                <button type="button" class="bg-btn" data-bg="black" title="纯黑 #000000"><span class="swatch sw-black"></span><span>纯黑</span></button>
+              </div>
+            </div>
+            <div class="smart-key-group" id="previewSmartKeyGroup">
+              <button id="smartKeyBtn" type="button" class="mini-btn smart-key-btn active" title="实时智能去底（仅内存中非破坏性预览，不修改磁盘文件；关闭后查看原图）" aria-pressed="true">
+                <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5L9.75 6.25"/><path d="M8.25 4.75l3 3"/><path d="M10.5 2v2M14 5.5h-2M12.75 3.25l-1 1M5.5 3.25v1.5M4.75 4h1.5"/></svg>
+                <span>智能去底</span>
+              </button>
+              <div class="tol-segmented" id="smartKeyTolButtons" role="group" aria-label="去底容差">
+                <button type="button" class="tol-btn" data-tol="soft" title="柔和容差 (18)：适合纯色精确背景">柔</button>
+                <button type="button" class="tol-btn active" data-tol="medium" title="中等容差 (34)：默认，兼顾抗锯齿边缘">中</button>
+                <button type="button" class="tol-btn" data-tol="strong" title="强力容差 (56)：清理压缩噪点与边缘残影">强</button>
+              </div>
+            </div>
+            <span id="zoomReadout" class="zoom-readout tabular">适应</span>
+          </div>
+
+          <!-- Preview Canvas Stage -->
+          <div class="preview-stage-wrap">
+            <div id="previewStage" class="preview-stage bg-deep-blue">
+              <div id="previewTransform" class="preview-transform">
+                <img id="previewImage" class="preview-image pixel-crisp" alt="" draggable="false" />
+                <div id="pixelGridOverlay" class="pixel-grid-overlay hidden"></div>
+              </div>
+            </div>
+          </div>
+          <div id="previewStageHint" class="stage-hint-bar">
+            <div class="stage-status-group">
+              <span id="smartKeyStatusBadge" class="key-status-badge hidden"></span>
+              <span id="animPausedBadge" class="anim-paused-badge hidden" title="按住 Ctrl 瞬时暂停（松开恢复），点击暂停按钮可锁定暂停"><span class="paused-dot"></span>已暂停</span>
+            </div>
+            <span class="stage-hint-text">滚轮缩放 · 拖拽平移 · 双击全屏</span>
+          </div>
+
+          <!-- Action Bar -->
+          <div class="action-bar">
+            <button id="actLocateBtn" type="button" class="btn btn-primary" title="打开资源管理器并高亮选中此文件">
+              <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/></svg>
+              <span>定位文件</span>
+            </button>
+            <button id="actOpenFolderBtn" type="button" class="btn btn-secondary" title="打开所在文件夹">
+              <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5H13a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-8z"/></svg>
+              <span>打开目录</span>
+            </button>
+            <button id="actOpenDefaultBtn" type="button" class="btn btn-secondary" title="使用系统默认程序打开">
+              <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5L7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>
+              <span>默认打开</span>
+            </button>
+            <div class="copy-dropdown-wrap">
+              <button id="actCopyPathBtn" type="button" class="btn btn-secondary" title="复制完整绝对路径">
+                <svg id="copyBtnIcon" class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.25"/><path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5a1.25 1.25 0 0 0 1.25 1.25H5.5"/></svg>
+                <span id="copyBtnText">复制路径</span>
+              </button>
+              <button id="actCopyMenuBtn" type="button" class="btn btn-secondary copy-caret" title="更多复制格式" aria-label="更多复制格式">
+                <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+              </button>
+              <div id="copyMenu" class="dropdown-menu hidden">
+                <button type="button" data-copy="abs">复制绝对路径</button>
+                <button type="button" data-copy="rel">复制项目相对路径</button>
+                <button type="button" data-copy="md">复制 Markdown ![](...)</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Metadata Card -->
+          <div class="meta-card">
+            <div class="meta-filename" id="metaFileName"></div>
+            <div id="metaDocDesc" class="meta-doc-desc hidden">
+              <svg class="ico meta-doc-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
+              <span id="metaDocDescText"></span>
+            </div>
+            <div id="metaDecodeError" class="meta-decode-error hidden"></div>
+            <dl class="meta-grid">
+              <dt>真实尺寸</dt><dd id="metaDimensions" class="tabular">-</dd>
+              <dt>格式 / 动图</dt><dd id="metaFormat" class="tabular">-</dd>
+              <dt>文件体积</dt><dd id="metaSize" class="tabular">-</dd>
+              <dt>修改时间</dt><dd id="metaMtime" class="tabular">-</dd>
+              <dt>所属项目</dt><dd id="metaProject">-</dd>
+              <dt>完整路径</dt><dd id="metaAbsPath" class="mono-wrap clickable-path" title="点击复制完整路径">-</dd>
+            </dl>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Upgraded Fullscreen Lightbox -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="全屏灯箱预览">
+    <div class="lightbox-header">
+      <div class="lightbox-title-wrap">
+        <span id="lbTitle" class="lightbox-title mono"></span>
+        <span id="lbMeta" class="meta-pill tabular"></span>
+        <span id="lbIndexCounter" class="meta-pill tabular"></span>
+      </div>
+      <div class="lightbox-controls">
+        <div class="lb-nav-group">
+          <button id="lbPrevBtn" type="button" class="btn btn-secondary compact-btn" title="上一张 (←)">
+            <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg>
+            <span>上一张</span>
+          </button>
+          <button id="lbNextBtn" type="button" class="btn btn-secondary compact-btn" title="下一张 (→)">
+            <span>下一张</span>
+            <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+          </button>
+        </div>
+
+        <div class="zoom-group" id="lbZoomButtons">
+          <button type="button" class="mini-btn" data-zoom="fit" title="适应窗口 (F / 0)">适应</button>
+          <button type="button" class="mini-btn tabular" data-zoom="1">1×</button>
+          <button type="button" class="mini-btn tabular" data-zoom="2">2×</button>
+          <button type="button" class="mini-btn tabular" data-zoom="4">4×</button>
+          <button type="button" class="mini-btn tabular" data-zoom="8">8×</button>
+        </div>
+
+        <button id="lbDprAlignBtn" type="button" class="mini-btn active" title="DPR 物理像素整数倍校准">DPR</button>
+        <button id="lbPixelGridBtn" type="button" class="mini-btn" title="显示/隐藏像素网格线 (G，缩放不足时自动切至 4×)">
+          <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5.5h12M2 10.5h12M5.5 2v12M10.5 2v12"/></svg>
+          <span>网格</span>
+        </button>
+
+        <div class="bg-swatches compact" id="lbBgButtons" title="画布底色">
+          <button type="button" class="swatch-btn active" data-bg="deep-blue" title="深蓝 #0e2146" aria-label="深蓝"><span class="swatch sw-blue"></span></button>
+          <button type="button" class="swatch-btn" data-bg="checker" title="透明棋盘格" aria-label="棋盘"><span class="swatch sw-checker"></span></button>
+          <button type="button" class="swatch-btn" data-bg="light" title="亮白 #f5f7fa" aria-label="亮白"><span class="swatch sw-light"></span></button>
+          <button type="button" class="swatch-btn" data-bg="black" title="纯黑 #000000" aria-label="纯黑"><span class="swatch sw-black"></span></button>
+        </div>
+
+        <div class="smart-key-group compact" id="lbSmartKeyGroup">
+          <button id="lbSmartKeyBtn" type="button" class="mini-btn smart-key-btn active" title="实时智能去底（仅内存中非破坏性预览，不修改磁盘文件；关闭后查看原图）" aria-pressed="true">
+            <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5L9.75 6.25"/><path d="M8.25 4.75l3 3"/><path d="M10.5 2v2M14 5.5h-2M12.75 3.25l-1 1M5.5 3.25v1.5M4.75 4h1.5"/></svg>
+            <span>智能去底</span>
+          </button>
+          <div class="tol-segmented" id="lbSmartKeyTolButtons" role="group" aria-label="去底容差">
+            <button type="button" class="tol-btn" data-tol="soft" title="柔和容差 (18)：适合纯色精确背景">柔</button>
+            <button type="button" class="tol-btn active" data-tol="medium" title="中等容差 (34)：默认，兼顾抗锯齿边缘">中</button>
+            <button type="button" class="tol-btn" data-tol="strong" title="强力容差 (56)：清理压缩噪点与边缘残影">强</button>
+          </div>
+        </div>
+
+        <button id="lbPauseAnimBtn" type="button" class="mini-btn" title="按住 Ctrl 瞬时暂停，松开恢复；点击锁定暂停" aria-pressed="false" disabled>
+          <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5.5 3.25v9.5M10.5 3.25v9.5"/></svg>
+          <span>暂停</span>
+        </button>
+
+        <button id="lbResetAnimBtn" type="button" class="mini-btn hidden" title="重新从第 1 帧播放动图">
+          <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.4-3.47"/><path d="M3 2.5v3h3"/></svg>
+          <span>重播</span>
+        </button>
+
+        <span id="lbZoomReadout" class="zoom-readout tabular">适应</span>
+
+        <button id="lbLocateBtn" type="button" class="btn btn-primary compact-btn" title="在资源管理器中定位文件">
+          <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/></svg>
+          <span>定位文件</span>
+        </button>
+
+        <button id="lbCloseBtn" type="button" class="btn btn-ghost compact-btn" title="关闭 (ESC)">
+          <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+          <span>关闭</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="lbStage" class="lightbox-stage bg-deep-blue">
+      <div id="lbTransform" class="preview-transform">
+        <img id="lbImage" class="preview-image pixel-crisp" alt="" draggable="false" />
+        <div id="lbPixelGrid" class="pixel-grid-overlay hidden"></div>
+      </div>
+    </div>
+
+    <div id="lbFooter" class="lightbox-footer">
+      <div class="stage-status-group">
+        <span id="lbSmartKeyStatusBadge" class="key-status-badge hidden"></span>
+        <span id="lbAnimPausedBadge" class="anim-paused-badge hidden" title="按住 Ctrl 瞬时暂停（松开恢复），点击暂停按钮可锁定暂停"><span class="paused-dot"></span>已暂停</span>
+      </div>
+      <div id="lbFooterDescWrap" class="lb-footer-desc hidden">
+        <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
+        <span id="lbFooterDesc"></span>
+      </div>
+      <div class="lb-footer-hints">滚轮缩放 · 拖拽平移 · 双击重置 · F 适应 · G 网格 · 按住 Ctrl 暂停 · ←/→ 切换</div>
+    </div>
+  </div>
+
+  <!-- Hover Thumbnail Tooltip for Document Chips -->
+  <div id="hoverPreview" class="hover-preview hidden">
+    <div class="hover-preview-stage">
+      <img id="hoverPreviewImg" class="pixel-crisp" alt="" />
+    </div>
+    <div id="hoverPreviewCaption" class="hover-preview-caption tabular"></div>
+  </div>
+
+  <!-- Sidebar Context Menu -->
+  <div id="contextMenu" class="context-menu hidden">
+    <button type="button" data-ctx="open-folder">
+      <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5H13a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-8z"/></svg>
+      <span>在资源管理器中打开目录</span>
+    </button>
+    <button type="button" data-ctx="copy-path">
+      <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.25"/><path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5a1.25 1.25 0 0 0 1.25 1.25H5.5"/></svg>
+      <span>复制目录路径</span>
+    </button>
+    <div class="context-menu-sep" aria-hidden="true"></div>
+    <button type="button" data-ctx="open-doc">
+      <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
+      <span>查看文档视图</span>
+    </button>
+    <button type="button" data-ctx="open-gallery">
+      <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+      <span>查看网格画廊</span>
+    </button>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Borderless Window Edge/Corner Resize Strips (WebView2 normal state only) -->
+  <div id="windowResizeHandles" class="window-resize-handles hidden" aria-hidden="true">
+    <div class="win-resize-edge edge-top" data-edge="top"></div>
+    <div class="win-resize-edge edge-bottom" data-edge="bottom"></div>
+    <div class="win-resize-edge edge-left" data-edge="left"></div>
+    <div class="win-resize-edge edge-right" data-edge="right"></div>
+    <div class="win-resize-edge edge-top-left" data-edge="top-left"></div>
+    <div class="win-resize-edge edge-top-right" data-edge="top-right"></div>
+    <div class="win-resize-edge edge-bottom-left" data-edge="bottom-left"></div>
+    <div class="win-resize-edge edge-bottom-right" data-edge="bottom-right"></div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+# Build outputs & published binaries
+bin/
+obj/
+dist/
+out/
+publish/
+TestResults/
+*.pdb
+*.nupkg
+*.snupkg
+
+# Visual Studio / IDE / Editor files
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+# App runtime data & portable mode artifacts
+portable.flag
+Data/
+WebView2/
+settings.json
+*.cache
+*.tmp
+*.log
+
+# OS generated files
+Thumbs.db
+ehthumbs.db
+desktop.ini
+.DS_Store
+~$*
