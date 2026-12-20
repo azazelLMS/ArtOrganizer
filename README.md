@@ -6,6 +6,8 @@
 
 ![ArtOrganizer 功能演示](./assets/demo-preview.gif)
 
+- ▶ [在线查看 1080p 高清演示视频（1920×1032 · 30fps）](./assets/ArtOrganizer-demo-1080p.mp4)
+
 ## 功能介绍
 
 打开即用，不用建库、不改原文件，一站式搞定游戏美术与像素动画的**浏览、查错、播动图、找文件**：
