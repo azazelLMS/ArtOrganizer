@@ -2,6 +2,12 @@
 
 **ArtOrganizer（美术整理）** 是一款专为像素风与独立游戏美术资产打造的 **Windows 离线只读审片与管理工具**（WPF + WebView2 + .NET 10），零文件锁、零写入污染，支持同时浏览多套美术资产库、`图片说明.md` 文档与动图精灵表。
 
+## 功能演示
+
+![ArtOrganizer 功能演示](./assets/demo-preview.gif)
+
+- 🎬 [下载/观看高清带字幕演示视频（MP4, 1.54 MB）](https://github.com/azazelLMS/ArtOrganizer/releases/download/v1.0.0/ArtOrganizer-v1.0.0-demo.mp4)
+
 ---
 
 ## 核心特性
