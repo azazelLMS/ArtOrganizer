@@ -630,6 +630,7 @@ public static partial class MarkdownService
         result.EncodingName = encodingName;
 
         string baseDir = Path.GetDirectoryName(docPath) ?? snapshot.RootPath;
+        string? libraryRoot = ResolveLibraryRoot(docPath, snapshot);
         string preprocessed = PreprocessMarkdown(rawText, isRootDoc);
         string rawHtml = Markdown.ToHtml(preprocessed, Pipeline);
 
@@ -660,12 +661,12 @@ public static partial class MarkdownService
 
                 if (tag.StartsWith("<a", StringComparison.OrdinalIgnoreCase))
                 {
-                    return TransformAnchorTag(tag, baseDir, snapshot, projectName, ref resolvedLinks, ref brokenLinks, ref lastDirRel, ref lastFileRel);
+                    return TransformAnchorTag(tag, baseDir, libraryRoot, snapshot, projectName, ref resolvedLinks, ref brokenLinks, ref lastDirRel, ref lastFileRel);
                 }
 
                 if (tag.StartsWith("<code", StringComparison.OrdinalIgnoreCase))
                 {
-                    return TransformCodeTag(tag, baseDir, snapshot, projectName, isRootDoc, ref resolvedLinks, ref brokenLinks, ref lastDirRel, ref lastFileRel);
+                    return TransformCodeTag(tag, baseDir, libraryRoot, snapshot, projectName, isRootDoc, ref resolvedLinks, ref brokenLinks, ref lastDirRel, ref lastFileRel);
                 }
 
                 return tag;
@@ -755,9 +756,27 @@ public static partial class MarkdownService
             """;
     }
 
+    private static string? ResolveLibraryRoot(string docPath, LibrarySnapshot snapshot)
+    {
+        string? matched = null;
+        foreach (var lib in snapshot.Libraries)
+        {
+            if (string.IsNullOrEmpty(lib.RootPath))
+                continue;
+            if (docPath.StartsWith(lib.RootPath, StringComparison.OrdinalIgnoreCase) &&
+                (docPath.Length == lib.RootPath.Length || docPath[lib.RootPath.Length] == Path.DirectorySeparatorChar || docPath[lib.RootPath.Length] == Path.AltDirectorySeparatorChar))
+            {
+                if (matched is null || lib.RootPath.Length > matched.Length)
+                    matched = lib.RootPath;
+            }
+        }
+        return matched;
+    }
+
     private static string TransformAnchorTag(
         string anchorHtml,
         string baseDir,
+        string? libraryRoot,
         LibrarySnapshot snapshot,
         string? projectName,
         ref int resolvedLinks,
@@ -794,12 +813,13 @@ public static partial class MarkdownService
 
         UpdateContext(item, ref lastDirRel, ref lastFileRel);
         resolvedLinks++;
-        return RenderChipHtml(item, innerHtml, isRawHtmlLabel: true, snapshot, projectName, isRootDoc: false);
+        return RenderChipHtml(item, innerHtml, isRawHtmlLabel: true, snapshot, libraryRoot, projectName, isRootDoc: false);
     }
 
     private static string TransformCodeTag(
         string codeHtml,
         string baseDir,
+        string? libraryRoot,
         LibrarySnapshot snapshot,
         string? projectName,
         bool isRootDoc,
@@ -829,7 +849,7 @@ public static partial class MarkdownService
             if (cand.Exists || cand.IsAbsoluteSource)
                 continue;
 
-            var resolved = TryUniqueProjectOrSiblingLookup(cand, snapshot, projectName);
+            var resolved = TryUniqueProjectOrSiblingLookup(cand, snapshot, libraryRoot, projectName);
             if (resolved is not null)
                 candidates[idx] = resolved;
         }
@@ -857,7 +877,7 @@ public static partial class MarkdownService
                 resolvedLinks++;
                 string label = multiple ? Path.GetFileName(item.NormalizedPath.TrimEnd('/')) : item.DisplayText;
                 if (string.IsNullOrEmpty(label)) label = item.DisplayText;
-                sb.Append(RenderChipHtml(item, label, isRawHtmlLabel: false, snapshot, projectName, isRootDoc));
+                sb.Append(RenderChipHtml(item, label, isRawHtmlLabel: false, snapshot, libraryRoot, projectName, isRootDoc));
             }
             else
             {
@@ -873,9 +893,23 @@ public static partial class MarkdownService
         return sb.ToString();
     }
 
+    private static ProjectSummary? FindProject(LibrarySnapshot snapshot, string? libraryRoot, string name)
+    {
+        if (!string.IsNullOrEmpty(libraryRoot))
+        {
+            var exact = snapshot.Projects.FirstOrDefault(p =>
+                string.Equals(p.LibraryRoot, libraryRoot, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null)
+                return exact;
+        }
+        return snapshot.Projects.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+    }
+
     private static ExpandedPathCandidate? TryUniqueProjectOrSiblingLookup(
         ExpandedPathCandidate cand,
         LibrarySnapshot snapshot,
+        string? libraryRoot,
         string? projectName)
     {
         string norm = cand.NormalizedPath.Replace('\\', '/').Trim('/');
@@ -885,8 +919,7 @@ public static partial class MarkdownService
         // Sibling project folder mention like `small-mob\`
         if (cand.IsDirectory && !norm.Contains('/'))
         {
-            var sibling = snapshot.Projects.FirstOrDefault(p =>
-                string.Equals(p.Name, norm, StringComparison.OrdinalIgnoreCase));
+            var sibling = FindProject(snapshot, libraryRoot, norm);
             if (sibling is not null)
             {
                 return new ExpandedPathCandidate(
@@ -908,19 +941,42 @@ public static partial class MarkdownService
             string? matchedRel = null;
             int matchCount = 0;
 
-            foreach (var kv in snapshot.AllFilesByRelPath)
+            if (!string.IsNullOrEmpty(libraryRoot))
             {
-                if (!kv.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                string projRel = kv.Key[prefix.Length..];
-                if (projRel.Equals(norm, StringComparison.OrdinalIgnoreCase) ||
-                    projRel.EndsWith(suffixWithSlash, StringComparison.OrdinalIgnoreCase))
+                foreach (var a in snapshot.Assets)
                 {
-                    matchedAbs = kv.Value;
-                    matchedRel = projRel;
-                    matchCount++;
-                    if (matchCount > 1)
-                        break;
+                    if (!string.Equals(a.LibraryRoot, libraryRoot, StringComparison.OrdinalIgnoreCase) ||
+                        !string.Equals(a.ProjectName, projectName, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string projRel = a.ProjectRelativePath;
+                    if (projRel.Equals(norm, StringComparison.OrdinalIgnoreCase) ||
+                        projRel.EndsWith(suffixWithSlash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedAbs = a.AbsolutePath;
+                        matchedRel = projRel;
+                        matchCount++;
+                        if (matchCount > 1)
+                            break;
+                    }
+                }
+            }
+
+            if (matchCount == 0)
+            {
+                foreach (var kv in snapshot.AllFilesByRelPath)
+                {
+                    if (!kv.Key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    string projRel = kv.Key[prefix.Length..];
+                    if (projRel.Equals(norm, StringComparison.OrdinalIgnoreCase) ||
+                        projRel.EndsWith(suffixWithSlash, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedAbs = kv.Value;
+                        matchedRel = projRel;
+                        matchCount++;
+                        if (matchCount > 1)
+                            break;
+                    }
                 }
             }
 
@@ -945,6 +1001,7 @@ public static partial class MarkdownService
         string label,
         bool isRawHtmlLabel,
         LibrarySnapshot snapshot,
+        string? libraryRoot,
         string? projectName,
         bool isRootDoc)
     {
@@ -955,35 +1012,41 @@ public static partial class MarkdownService
         {
             // Check if this is a project folder in root doc or subfolder inside current project
             string navProject = projectName ?? string.Empty;
+            string navProjectKey = string.Empty;
             string navSub = string.Empty;
             bool canNavigateInApp = false;
 
             if (isRootDoc)
             {
                 string folderName = Path.GetFileName(item.AbsolutePath.TrimEnd('\\', '/'));
-                if (snapshot.Projects.Any(p => string.Equals(p.Name, folderName, StringComparison.OrdinalIgnoreCase)))
+                var rootProj = FindProject(snapshot, libraryRoot, folderName);
+                if (rootProj is not null)
                 {
-                    navProject = folderName;
+                    navProject = rootProj.Name;
+                    navProjectKey = rootProj.Key;
                     canNavigateInApp = true;
                 }
             }
             else if (!string.IsNullOrEmpty(projectName))
             {
-                var proj = snapshot.Projects.FirstOrDefault(p => string.Equals(p.Name, projectName, StringComparison.OrdinalIgnoreCase));
+                var proj = FindProject(snapshot, libraryRoot, projectName);
                 if (proj is not null && item.AbsolutePath.StartsWith(proj.AbsolutePath, StringComparison.OrdinalIgnoreCase))
                 {
+                    navProject = proj.Name;
+                    navProjectKey = proj.Key;
                     navSub = Path.GetRelativePath(proj.AbsolutePath, item.AbsolutePath).Replace('\\', '/');
                     if (navSub == ".") navSub = string.Empty;
                     canNavigateInApp = true;
                 }
                 else
                 {
-                    // Could be an absolute path pointing to another project in the same library (e.g. D:\meishu max\small-mob\)
+                    // Could be an absolute path pointing to another project in the library (e.g. D:\meishu max\small-mob\)
                     var otherProj = snapshot.Projects.FirstOrDefault(p =>
                         string.Equals(p.AbsolutePath.TrimEnd('\\'), item.AbsolutePath.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase));
                     if (otherProj is not null)
                     {
                         navProject = otherProj.Name;
+                        navProjectKey = otherProj.Key;
                         navSub = string.Empty;
                         canNavigateInApp = true;
                     }
@@ -992,9 +1055,10 @@ public static partial class MarkdownService
 
             if (canNavigateInApp)
             {
+                string keyAttr = string.IsNullOrEmpty(navProjectKey) ? string.Empty : $" data-project-key=\"{WebUtility.HtmlEncode(navProjectKey)}\"";
                 return $"""
                     <span class="md-chip dir-chip" title="点击进入目录视图：{safeAbs}">
-                      <button type="button" class="chip-main" data-action="open-folder-view" data-project="{WebUtility.HtmlEncode(navProject)}" data-subfolder="{WebUtility.HtmlEncode(navSub)}">📁 {safeLabel}</button>
+                      <button type="button" class="chip-main" data-action="open-folder-view" data-project="{WebUtility.HtmlEncode(navProject)}"{keyAttr} data-subfolder="{WebUtility.HtmlEncode(navSub)}">📁 {safeLabel}</button>
                       <button type="button" class="chip-locate" data-action="open-folder" data-abs-path="{safeAbs}" title="在资源管理器中打开文件夹">↗</button>
                     </span>
                     """;

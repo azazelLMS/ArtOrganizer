@@ -20,7 +20,8 @@
     pause: '<svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5.5 3.25v9.5M10.5 3.25v9.5"/></svg>',
     play: '<svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3.2a.75.75 0 0 1 1.13-.65l7.4 4.8a.75.75 0 0 1 0 1.3l-7.4 4.8A.75.75 0 0 1 4.5 12.8V3.2z"/></svg>',
     winMaximize: '<svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" /></svg>',
-    winRestore: '<svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7" /><path d="M2.5 2.5V0.5H9.5V7.5H7.5" /></svg>'
+    winRestore: '<svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7" /><path d="M2.5 2.5V0.5H9.5V7.5H7.5" /></svg>',
+    trash: '<svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75V4.5M5 4.5l.5 8.25a1 1 0 0 0 1 .75h3a1 1 0 0 0 1-.75L11 4.5"/></svg>'
   };
 
   // ---------------- RPC Bridge (WebView2 postMessage OR Fallback HTTP) ----------------
@@ -33,6 +34,10 @@
       const msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
       if (msg && msg.event === 'libraryUpdated') {
         handleLibraryPushUpdate(msg.snapshot);
+        return;
+      }
+      if (msg && msg.event === 'colorIndexUpdated') {
+        handleColorIndexBatchUpdate(msg);
         return;
       }
       if (msg && msg.event === 'windowStateChanged') {
@@ -107,13 +112,21 @@
     settings: null,
     snapshot: null,
     assetsById: new Map(),
+    projectsByKey: new Map(),
     projectsByName: new Map(),
+    librariesByRoot: new Map(),
 
-    selectedProject: '__root__', // '__root__' or projectName
+    selectedProject: '__root__', // '__root__' | '__root__|<rootPath>' | projectKey
     selectedSubfolder: '',       // '' or subfolder relPath
     viewMode: 'doc',             // 'doc' | 'gallery'
     searchQuery: '',
     filterType: 'all',           // 'all'|'PNG'|'GIF'|'WEBP'|'animated'|'JPG'|'documented'
+    colorFilterHex: null,        // null or '#RRGGBB'
+    colorSimilarity: Math.max(50, Math.min(95, Number(readLocalPref('meishu_color_sim', '75')) || 75)),
+    colorPickerHsv: { h: 2, s: 0.77, v: 0.9 },
+    sortBeforeColorFilter: null,
+    colorScores: new Map(),      // assetId -> { score, matchPct, bestHex }
+    colorIndex: { indexed: 0, total: 0, isIndexing: false, scanVersion: 0 },
     sortBy: 'name',
     groupByFolder: false,
     cardDensity: DENSITY_PRESETS[readLocalPref('meishu_density', 'standard')] ? readLocalPref('meishu_density', 'standard') : 'standard',
@@ -168,13 +181,37 @@
     winMaxBtn: $('winMaxBtn'),
     winCloseBtn: $('winCloseBtn'),
     windowResizeHandles: $('windowResizeHandles'),
-    librarySelect: $('librarySelect'),
+    libraryPickerBtn: $('libraryPickerBtn'),
+    libraryPickerLabel: $('libraryPickerLabel'),
+    libraryPopover: $('libraryPopover'),
+    showAllLibrariesBtn: $('showAllLibrariesBtn'),
+    libraryPopoverList: $('libraryPopoverList'),
     addLibraryBtn: $('addLibraryBtn'),
-    removeLibraryBtn: $('removeLibraryBtn'),
     searchInput: $('searchInput'),
     searchKbdHint: $('searchKbdHint'),
     clearSearchBtn: $('clearSearchBtn'),
     filterPills: $('filterPills'),
+    colorFilterBtn: $('colorFilterBtn'),
+    colorFilterSwatch: $('colorFilterSwatch'),
+    colorFilterLabel: $('colorFilterLabel'),
+    colorFilterTolBadge: $('colorFilterTolBadge'),
+    colorFilterClearBtn: $('colorFilterClearBtn'),
+    colorPopover: $('colorPopover'),
+    colorPopMatchCount: $('colorPopMatchCount'),
+    colorPopoverResetBtn: $('colorPopoverResetBtn'),
+    colorPresetGrid: $('colorPresetGrid'),
+    colorSvCanvas: $('colorSvCanvas'),
+    colorSvCursor: $('colorSvCursor'),
+    colorHueSlider: $('colorHueSlider'),
+    colorPreviewChip: $('colorPreviewChip'),
+    colorHexInput: $('colorHexInput'),
+    colorEyedropperBtn: $('colorEyedropperBtn'),
+    colorSimilaritySlider: $('colorSimilaritySlider'),
+    colorSimilarityValue: $('colorSimilarityValue'),
+    colorIndexProgress: $('colorIndexProgress'),
+    colorIndexProgressText: $('colorIndexProgressText'),
+    colorIndexProgressPct: $('colorIndexProgressPct'),
+    colorIndexBarFill: $('colorIndexBarFill'),
     showHiddenLabel: $('showHiddenLabel'),
     showHiddenToggle: $('showHiddenToggle'),
     refreshBtn: $('refreshBtn'),
@@ -247,6 +284,9 @@
     metaDocDesc: $('metaDocDesc'),
     metaDocDescText: $('metaDocDescText'),
     metaDecodeError: $('metaDecodeError'),
+    metaPaletteSection: $('metaPaletteSection'),
+    metaPaletteBar: $('metaPaletteBar'),
+    metaPaletteChips: $('metaPaletteChips'),
     metaDimensions: $('metaDimensions'),
     metaFormat: $('metaFormat'),
     metaSize: $('metaSize'),
@@ -337,13 +377,41 @@
 
   const SUBPATH_EXTRA_HEIGHT = 18;
 
+  function getFolderBaseName(path) {
+    const clean = String(path || '').replace(/[\\/]+$/, '');
+    const idx = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
+    return idx >= 0 ? clean.slice(idx + 1) : clean;
+  }
+
+  function isRootScope(key) {
+    return key === '__root__' || (typeof key === 'string' && key.startsWith('__root__|'));
+  }
+
+  function getRootScopePath(key) {
+    return typeof key === 'string' && key.startsWith('__root__|') ? key.slice('__root__|'.length) : '';
+  }
+
+  function getLibrarySummary(rootPath) {
+    return state.librariesByRoot.get(String(rootPath || '').toLowerCase()) || null;
+  }
+
+  function resolveProject(keyOrName) {
+    if (!keyOrName || isRootScope(keyOrName)) return null;
+    return state.projectsByKey.get(keyOrName) || state.projectsByName.get(keyOrName) || null;
+  }
+
   function shouldShowCardSubpath() {
-    if (state.selectedProject === '__root__') return true;
+    if (isRootScope(state.selectedProject)) return true;
     return state.filteredAssets.some((a) => a.subfolder && a.subfolder !== state.selectedSubfolder);
   }
 
   function getCardSubpathLabel(asset) {
+    const multiLib = (state.snapshot?.libraries?.length || 0) > 1;
     if (state.selectedProject === '__root__') {
+      const libPrefix = multiLib && asset.libraryName ? `${asset.libraryName} / ` : '';
+      return asset.subfolder ? `${libPrefix}${asset.projectName} / ${asset.subfolder}` : `${libPrefix}${asset.projectName}`;
+    }
+    if (isRootScope(state.selectedProject)) {
       return asset.subfolder ? `${asset.projectName} / ${asset.subfolder}` : asset.projectName;
     }
     return asset.subfolder || '(项目根目录)';
@@ -410,19 +478,39 @@
   function applySnapshot(snapshot, preserveSelection = true) {
     state.snapshot = snapshot;
     state.assetsById.clear();
+    state.projectsByKey.clear();
     state.projectsByName.clear();
+    state.librariesByRoot.clear();
 
+    for (const lib of snapshot.libraries || []) {
+      state.librariesByRoot.set((lib.rootPath || '').toLowerCase(), lib);
+    }
     for (const a of snapshot.assets || []) {
       state.assetsById.set(a.id, a);
     }
+    syncColorIndexFromSnapshot(snapshot);
     for (const p of snapshot.projects || []) {
-      state.projectsByName.set(p.name, p);
+      const key = p.key || p.name;
+      state.projectsByKey.set(key, p);
+      if (!state.projectsByName.has(p.name)) {
+        state.projectsByName.set(p.name, p);
+      }
     }
 
+    const libCount = (snapshot.libraries || []).length;
     el.statusBadge.textContent = `${snapshot.totalImages} 图 · ${snapshot.totalAnimated} 动图 · ${snapshot.scanElapsedMs}ms`;
-    el.sidebarStats.textContent = `${(snapshot.projects || []).length} 项目`;
+    el.sidebarStats.textContent = libCount > 1
+      ? `${libCount} 目录 · ${(snapshot.projects || []).length} 项目`
+      : `${(snapshot.projects || []).length} 项目`;
 
-    if (!preserveSelection || (state.selectedProject !== '__root__' && !state.projectsByName.has(state.selectedProject))) {
+    let selectionValid = state.selectedProject === '__root__';
+    if (!selectionValid && isRootScope(state.selectedProject)) {
+      selectionValid = !!getLibrarySummary(getRootScopePath(state.selectedProject));
+    } else if (!selectionValid) {
+      selectionValid = !!resolveProject(state.selectedProject);
+    }
+
+    if (!preserveSelection || !selectionValid) {
       state.selectedProject = '__root__';
       state.selectedSubfolder = '';
     }
@@ -452,22 +540,95 @@
     }
   }
 
+  function getActiveLibrariesFromSettings(settings) {
+    if (settings && Array.isArray(settings.activeLibraries) && settings.activeLibraries.length > 0) {
+      return settings.activeLibraries;
+    }
+    if (settings && settings.activeLibraryPath) {
+      return [settings.activeLibraryPath];
+    }
+    return [];
+  }
+
+  function renderLibraryPopover() {
+    const settings = state.settings;
+    if (!settings) return;
+
+    const libraries = settings.libraries || [];
+    const activeLibs = getActiveLibrariesFromSettings(settings);
+    const activeSet = new Set(activeLibs.map((p) => p.toLowerCase()));
+
+    if (activeLibs.length <= 1) {
+      el.libraryPickerLabel.textContent = activeLibs[0] || '未选择目录';
+      el.libraryPickerBtn.title = activeLibs[0] || '选择资产库根目录';
+    } else {
+      el.libraryPickerLabel.textContent = `${activeLibs.length} 个目录共同显示`;
+      el.libraryPickerBtn.title = activeLibs.join('\n');
+    }
+
+    el.showAllLibrariesBtn.disabled = libraries.length <= 1 || activeLibs.length >= libraries.length;
+
+    const frag = document.createDocumentFragment();
+    for (const libPath of libraries) {
+      const isChecked = activeSet.has(libPath.toLowerCase());
+      const row = document.createElement('div');
+      row.className = 'library-pop-row' + (isChecked ? ' active' : '');
+
+      const checkLabel = document.createElement('label');
+      checkLabel.className = 'library-pop-check';
+      checkLabel.title = isChecked ? '取消勾选以隐藏该目录' : '勾选以共同显示该目录';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = isChecked;
+      cb.dataset.libToggle = libPath;
+      checkLabel.appendChild(cb);
+
+      const info = document.createElement('div');
+      info.className = 'library-pop-info';
+      info.dataset.libToggleTarget = libPath;
+      info.innerHTML = `
+        <div class="library-pop-name" title="${escapeHtml(libPath)}">${escapeHtml(getFolderBaseName(libPath))}</div>
+        <div class="library-pop-path" title="${escapeHtml(libPath)}">${escapeHtml(libPath)}</div>
+      `;
+
+      const actions = document.createElement('div');
+      actions.className = 'library-pop-actions';
+
+      if (libraries.length > 1) {
+        const soloBtn = document.createElement('button');
+        soloBtn.type = 'button';
+        soloBtn.className = 'mini-btn library-pop-solo';
+        soloBtn.dataset.libSolo = libPath;
+        soloBtn.title = '仅显示此目录';
+        soloBtn.textContent = '仅看';
+        actions.appendChild(soloBtn);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'icon-btn library-pop-remove';
+        removeBtn.dataset.libRemove = libPath;
+        removeBtn.title = '从列表中移除（不删除磁盘文件）';
+        removeBtn.setAttribute('aria-label', '移除目录');
+        removeBtn.innerHTML = ICONS.trash;
+        actions.appendChild(removeBtn);
+      }
+
+      row.appendChild(checkLabel);
+      row.appendChild(info);
+      row.appendChild(actions);
+      frag.appendChild(row);
+    }
+
+    el.libraryPopoverList.innerHTML = '';
+    el.libraryPopoverList.appendChild(frag);
+  }
+
   function applySettings(settings) {
     state.settings = settings;
     el.showHiddenToggle.checked = !!settings.showHiddenDirectories;
     el.showHiddenLabel.classList.toggle('active', !!settings.showHiddenDirectories);
 
-    el.librarySelect.innerHTML = '';
-    for (const lib of settings.libraries || []) {
-      const opt = document.createElement('option');
-      opt.value = lib;
-      opt.textContent = lib;
-      if (lib.toLowerCase() === (settings.activeLibraryPath || '').toLowerCase()) {
-        opt.selected = true;
-      }
-      el.librarySelect.appendChild(opt);
-    }
-    el.removeLibraryBtn.classList.toggle('hidden', (settings.libraries || []).length <= 1);
+    renderLibraryPopover();
 
     if (settings.previewPanelWidth) {
       state.previewPanelWidth = Math.max(280, Math.min(860, Number(settings.previewPanelWidth) || 420));
@@ -495,84 +656,127 @@
     const snap = state.snapshot;
     if (!snap) return;
     const frag = document.createDocumentFragment();
+    const libs = snap.libraries && snap.libraries.length > 0
+      ? snap.libraries
+      : [{ rootPath: snap.rootPath, name: getFolderBaseName(snap.rootPath), hasRootDoc: snap.hasRootDoc, imageCount: snap.totalImages }];
+    const multiLib = libs.length > 1;
 
-    // Root overview node
+    // Top overview node (__root__)
     const rootNode = document.createElement('div');
     rootNode.className = 'tree-node';
     const rootRow = document.createElement('div');
     rootRow.className = 'tree-row' + (state.selectedProject === '__root__' ? ' active' : '');
+    const rootTitle = multiLib ? '全部目录总览' : '根目录总览';
+    const rootDesc = multiLib ? `${libs.length} 个根目录共同显示` : snap.rootPath;
+    const rootTag = snap.hasRootDoc ? `<span class="tree-micro doc">${multiLib ? '联合' : '总索引'}</span>` : '';
     rootRow.innerHTML = `
       <span class="tree-caret-slot root-icon">${ICONS.layers}</span>
       <div class="tree-main">
         <div class="tree-top">
-          <span class="tree-name">根目录总览</span>
-          ${snap.hasRootDoc ? '<span class="tree-micro doc">总索引</span>' : ''}
+          <span class="tree-name">${rootTitle}</span>
+          ${rootTag}
           <span class="tree-count">${snap.totalImages}</span>
         </div>
-        <div class="tree-desc" title="${escapeHtml(snap.rootPath)}">${escapeHtml(snap.rootPath)}</div>
+        <div class="tree-desc" title="${escapeHtml(snap.rootPath)}">${escapeHtml(rootDesc)}</div>
       </div>
     `;
     rootRow.addEventListener('click', () => selectProject('__root__', ''));
-    rootRow.addEventListener('contextmenu', (e) => openContextMenu(e, { project: '__root__', subfolder: '', absPath: snap.rootPath }));
+    rootRow.addEventListener('contextmenu', (e) => openContextMenu(e, { project: '__root__', subfolder: '', absPath: libs[0]?.rootPath || snap.rootPath }));
     rootNode.appendChild(rootRow);
     frag.appendChild(rootNode);
 
-    // Project nodes
-    for (const proj of snap.projects || []) {
-      const node = document.createElement('div');
-      node.className = 'tree-node';
+    const projects = snap.projects || [];
 
-      const isSelected = state.selectedProject === proj.name && !state.selectedSubfolder;
-      const hasSubs = (proj.subfolders || []).length > 0;
-      const isExpanded = state.expandedProjects.has(proj.name);
+    for (const lib of libs) {
+      if (multiLib) {
+        const divider = document.createElement('div');
+        divider.className = 'library-divider';
+        const libKey = `__root__|${lib.rootPath}`;
+        const isLibSelected = state.selectedProject === libKey;
 
-      const row = document.createElement('div');
-      row.className = 'tree-row' + (isSelected ? ' active' : '');
+        const divRow = document.createElement('div');
+        divRow.className = 'library-divider-row' + (isLibSelected ? ' active' : '');
+        divRow.title = `点击查看此目录：${lib.rootPath}`;
+        divRow.innerHTML = `
+          ${ICONS.folder}
+          <span class="library-divider-title">${escapeHtml(lib.name)}</span>
+          ${lib.hasRootDoc ? '<span class="tree-micro doc">总索引</span>' : ''}
+          <span class="tree-count">${lib.imageCount}</span>
+        `;
+        divRow.addEventListener('click', () => selectProject(libKey, ''));
+        divRow.addEventListener('contextmenu', (e) => openContextMenu(e, { project: libKey, subfolder: '', absPath: lib.rootPath }));
+        divider.appendChild(divRow);
 
-      const caret = document.createElement('span');
-      caret.className = 'tree-caret-slot' + (hasSubs ? ' clickable' : '');
-      if (hasSubs) {
-        caret.innerHTML = isExpanded ? ICONS.chevronDown : ICONS.chevronRight;
-        caret.title = isExpanded ? '收起子目录' : '展开子目录';
-        caret.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (state.expandedProjects.has(proj.name)) state.expandedProjects.delete(proj.name);
-          else state.expandedProjects.add(proj.name);
-          renderProjectTree();
-        });
+        const divPath = document.createElement('div');
+        divPath.className = 'library-divider-path';
+        divPath.title = lib.rootPath;
+        divPath.textContent = lib.rootPath;
+        divider.appendChild(divPath);
+
+        frag.appendChild(divider);
       }
 
-      const main = document.createElement('div');
-      main.className = 'tree-main';
-      const badgeHtml = proj.isHiddenOrIgnored
-        ? '<span class="tree-micro hidden-tag">隐藏</span>'
-        : proj.hasDoc
-          ? '<span class="tree-micro doc">说明</span>'
-          : '<span class="tree-micro auto">索引</span>';
+      const libProjects = multiLib
+        ? projects.filter((p) => (p.libraryRoot || '').toLowerCase() === (lib.rootPath || '').toLowerCase())
+        : projects;
 
-      main.innerHTML = `
-        <div class="tree-top">
-          <span class="tree-name" title="${escapeHtml(proj.name)}">${escapeHtml(proj.name)}</span>
-          ${badgeHtml}
-          <span class="tree-count">${proj.imageCount}</span>
-        </div>
-        ${proj.rootDescription ? `<div class="tree-desc" title="${escapeHtml(proj.rootDescription)}">${escapeHtml(proj.rootDescription)}</div>` : ''}
-      `;
+      for (const proj of libProjects) {
+        const projKey = proj.key || proj.name;
+        const node = document.createElement('div');
+        node.className = 'tree-node';
 
-      row.appendChild(caret);
-      row.appendChild(main);
-      row.addEventListener('click', () => selectProject(proj.name, ''));
-      row.addEventListener('contextmenu', (e) => openContextMenu(e, { project: proj.name, subfolder: '', absPath: proj.absolutePath }));
-      node.appendChild(row);
+        const isSelected = state.selectedProject === projKey && !state.selectedSubfolder;
+        const hasSubs = (proj.subfolders || []).length > 0;
+        const isExpanded = state.expandedProjects.has(projKey);
 
-      if (hasSubs && isExpanded) {
-        const childrenWrap = document.createElement('div');
-        childrenWrap.className = 'tree-children';
-        renderSubfolderNodes(childrenWrap, proj, proj.subfolders);
-        node.appendChild(childrenWrap);
+        const row = document.createElement('div');
+        row.className = 'tree-row' + (isSelected ? ' active' : '');
+
+        const caret = document.createElement('span');
+        caret.className = 'tree-caret-slot' + (hasSubs ? ' clickable' : '');
+        if (hasSubs) {
+          caret.innerHTML = isExpanded ? ICONS.chevronDown : ICONS.chevronRight;
+          caret.title = isExpanded ? '收起子目录' : '展开子目录';
+          caret.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (state.expandedProjects.has(projKey)) state.expandedProjects.delete(projKey);
+            else state.expandedProjects.add(projKey);
+            renderProjectTree();
+          });
+        }
+
+        const main = document.createElement('div');
+        main.className = 'tree-main';
+        const badgeHtml = proj.isHiddenOrIgnored
+          ? '<span class="tree-micro hidden-tag">隐藏</span>'
+          : proj.hasDoc
+            ? '<span class="tree-micro doc">说明</span>'
+            : '<span class="tree-micro auto">索引</span>';
+
+        main.innerHTML = `
+          <div class="tree-top">
+            <span class="tree-name" title="${escapeHtml(proj.name)}">${escapeHtml(proj.name)}</span>
+            ${badgeHtml}
+            <span class="tree-count">${proj.imageCount}</span>
+          </div>
+          ${proj.rootDescription ? `<div class="tree-desc" title="${escapeHtml(proj.rootDescription)}">${escapeHtml(proj.rootDescription)}</div>` : ''}
+        `;
+
+        row.appendChild(caret);
+        row.appendChild(main);
+        row.addEventListener('click', () => selectProject(projKey, ''));
+        row.addEventListener('contextmenu', (e) => openContextMenu(e, { project: projKey, subfolder: '', absPath: proj.absolutePath }));
+        node.appendChild(row);
+
+        if (hasSubs && isExpanded) {
+          const childrenWrap = document.createElement('div');
+          childrenWrap.className = 'tree-children';
+          renderSubfolderNodes(childrenWrap, proj, proj.subfolders);
+          node.appendChild(childrenWrap);
+        }
+
+        frag.appendChild(node);
       }
-
-      frag.appendChild(node);
     }
 
     el.projectTree.innerHTML = '';
@@ -580,9 +784,10 @@
   }
 
   function renderSubfolderNodes(container, proj, folders) {
+    const projKey = proj.key || proj.name;
     for (const f of folders) {
       const subRow = document.createElement('div');
-      const active = state.selectedProject === proj.name && state.selectedSubfolder === f.relativePath;
+      const active = state.selectedProject === projKey && state.selectedSubfolder === f.relativePath;
       subRow.className = 'subfolder-row' + (active ? ' active' : '');
       subRow.innerHTML = `
         ${ICONS.folder}
@@ -591,9 +796,9 @@
       `;
       subRow.addEventListener('click', (e) => {
         e.stopPropagation();
-        selectProject(proj.name, f.relativePath, 'gallery');
+        selectProject(projKey, f.relativePath, 'gallery');
       });
-      subRow.addEventListener('contextmenu', (e) => openContextMenu(e, { project: proj.name, subfolder: f.relativePath, absPath: f.absolutePath }));
+      subRow.addEventListener('contextmenu', (e) => openContextMenu(e, { project: projKey, subfolder: f.relativePath, absPath: f.absolutePath }));
       container.appendChild(subRow);
 
       if (f.children && f.children.length > 0) {
@@ -606,21 +811,26 @@
   }
 
   function selectProject(projectKey, subfolder = '', forcedMode = null) {
-    state.selectedProject = projectKey;
+    const resolvedProj = resolveProject(projectKey);
+    const normalizedKey = resolvedProj ? (resolvedProj.key || resolvedProj.name) : projectKey;
+
+    state.selectedProject = normalizedKey;
     state.selectedSubfolder = subfolder;
-    if (projectKey !== '__root__' && subfolder) {
-      state.expandedProjects.add(projectKey);
+    if (!isRootScope(normalizedKey) && subfolder) {
+      state.expandedProjects.add(normalizedKey);
     }
 
     if (forcedMode) {
       state.viewMode = forcedMode;
-    } else if (subfolder || state.searchQuery.trim() || state.filterType !== 'all') {
+    } else if (subfolder || state.searchQuery.trim() || state.filterType !== 'all' || state.colorFilterHex) {
       state.viewMode = 'gallery';
-    } else if (projectKey === '__root__') {
+    } else if (normalizedKey === '__root__') {
       state.viewMode = state.snapshot?.hasRootDoc ? 'doc' : 'gallery';
+    } else if (isRootScope(normalizedKey)) {
+      const lib = getLibrarySummary(getRootScopePath(normalizedKey));
+      state.viewMode = lib && lib.hasRootDoc ? 'doc' : 'gallery';
     } else {
-      const proj = state.projectsByName.get(projectKey);
-      state.viewMode = proj && proj.hasDoc ? 'doc' : 'gallery';
+      state.viewMode = resolvedProj && resolvedProj.hasDoc ? 'doc' : 'gallery';
     }
 
     syncViewModeUi();
@@ -634,6 +844,10 @@
     } else {
       el.galleryScrollContainer.scrollTop = 0;
       renderGallery(true);
+    }
+
+    if (state.colorIndex.isIndexing) {
+      rpc('prioritizeColorIndex', { projectKey: normalizedKey }).catch(() => {});
     }
   }
 
@@ -651,16 +865,26 @@
   function updateCenterHeader() {
     const snap = state.snapshot;
     if (!snap) return;
+    const multiLib = (snap.libraries?.length || 0) > 1;
 
     if (state.selectedProject === '__root__') {
-      el.currentViewTitle.textContent = '根目录总览';
+      el.currentViewTitle.textContent = multiLib ? `全部目录总览 (${snap.libraries.length})` : '根目录总览';
       el.currentViewSubtitle.textContent = snap.rootPath;
       const fmtText = formatCountsSummary(snap.formatCounts);
       el.currentViewMeta.textContent = `${state.filteredAssets.length} / ${snap.totalImages} 张${fmtText ? ' · ' + fmtText : ''}`;
+    } else if (isRootScope(state.selectedProject)) {
+      const lib = getLibrarySummary(getRootScopePath(state.selectedProject));
+      el.currentViewTitle.textContent = lib ? `${lib.name} 总览` : '目录总览';
+      el.currentViewSubtitle.textContent = lib?.rootPath || '';
+      const fmtText = lib ? formatCountsSummary(lib.formatCounts) : '';
+      el.currentViewMeta.textContent = lib
+        ? `${state.filteredAssets.length} / ${lib.imageCount} 张${fmtText ? ' · ' + fmtText : ''}`
+        : `${state.filteredAssets.length} 张`;
     } else {
-      const proj = state.projectsByName.get(state.selectedProject);
+      const proj = resolveProject(state.selectedProject);
       el.currentViewTitle.textContent = proj ? proj.name : state.selectedProject;
-      el.currentViewSubtitle.textContent = proj?.rootDescription || proj?.absolutePath || '';
+      const prefix = multiLib && proj?.libraryName ? `[${proj.libraryName}] ` : '';
+      el.currentViewSubtitle.textContent = prefix + (proj?.rootDescription || proj?.absolutePath || '');
       const fmtText = proj ? formatCountsSummary(proj.formatCounts) : '';
       el.currentViewMeta.textContent = proj
         ? `${state.filteredAssets.length} / ${proj.imageCount} 张${fmtText ? ' · ' + fmtText : ''}`
@@ -695,9 +919,20 @@
     const filter = state.filterType;
     const projKey = state.selectedProject;
     const sub = state.selectedSubfolder;
+    const targetLibRoot = isRootScope(projKey) ? getRootScopePath(projKey).toLowerCase() : '';
+    const multiLib = (snap.libraries?.length || 0) > 1;
+    const colorCtx = state.colorFilterHex ? buildColorFilterContext(state.colorFilterHex, state.colorSimilarity) : null;
+    state.colorScores.clear();
 
     const list = snap.assets.filter((a) => {
-      if (projKey !== '__root__' && a.projectName !== projKey) return false;
+      if (projKey !== '__root__') {
+        if (targetLibRoot) {
+          if ((a.libraryRoot || '').toLowerCase() !== targetLibRoot) return false;
+        } else {
+          const aKey = a.projectKey || a.projectName;
+          if (aKey !== projKey && a.projectName !== projKey) return false;
+        }
+      }
       if (sub) {
         if (a.subfolder !== sub && !a.subfolder.startsWith(sub + '/')) return false;
       }
@@ -709,26 +944,46 @@
         if (a.format !== filter) return false;
       }
       if (q) {
-        const hay = `${a.fileName}\n${a.relativePath}\n${a.projectName}\n${a.docDescription}`.toLowerCase();
+        const hay = `${a.fileName}\n${a.relativePath}\n${a.projectName}\n${a.libraryName || ''}\n${a.docDescription}`.toLowerCase();
         if (!hay.includes(q)) return false;
+      }
+      if (colorCtx) {
+        const match = evaluateAssetColorMatch(a, colorCtx);
+        if (!match) return false;
+        state.colorScores.set(a.id, match);
       }
       return true;
     });
 
     list.sort((a, b) => {
       if (state.groupByFolder) {
-        const folderCmp = (a.projectName + '/' + a.subfolder).localeCompare(b.projectName + '/' + b.subfolder, 'zh-CN');
+        const aFolder = (multiLib && a.libraryName ? a.libraryName + '/' : '') + a.projectName + '/' + a.subfolder;
+        const bFolder = (multiLib && b.libraryName ? b.libraryName + '/' : '') + b.projectName + '/' + b.subfolder;
+        const folderCmp = aFolder.localeCompare(bFolder, 'zh-CN');
         if (folderCmp !== 0) return folderCmp;
       }
       switch (state.sortBy) {
+        case 'color': {
+          const sa = state.colorScores.get(a.id)?.score || 0;
+          const sb = state.colorScores.get(b.id)?.score || 0;
+          if (Math.abs(sb - sa) > 1e-6) return sb - sa;
+          return a.relativePath.localeCompare(b.relativePath, 'zh-CN', { numeric: true });
+        }
         case 'mtime': return b.lastWriteTicks - a.lastWriteTicks;
         case 'pixels': return (b.width * b.height) - (a.width * a.height);
         case 'size': return b.fileSize - a.fileSize;
-        default: return a.relativePath.localeCompare(b.relativePath, 'zh-CN', { numeric: true });
+        default: {
+          if (multiLib) {
+            const libCmp = (a.libraryName || '').localeCompare(b.libraryName || '', 'zh-CN', { numeric: true });
+            if (libCmp !== 0) return libCmp;
+          }
+          return a.relativePath.localeCompare(b.relativePath, 'zh-CN', { numeric: true });
+        }
       }
     });
 
     state.filteredAssets = list;
+    updateColorMatchCountBadge();
   }
 
   // ---------------- Document View & SVG Enhancement ----------------
@@ -828,16 +1083,19 @@
       state.docCacheVersion = snap.scanVersion;
 
       if (!res.hasDoc) {
-        const proj = state.projectsByName.get(targetKey);
+        const proj = resolveProject(targetKey);
+        const lib = isRootScope(targetKey) ? getLibrarySummary(getRootScopePath(targetKey)) : null;
+        const imgCount = proj ? proj.imageCount : (lib ? lib.imageCount : (snap.totalImages || 0));
+        const openAbsPath = proj ? proj.absolutePath : (lib ? lib.rootPath : '');
         el.docContent.innerHTML = `
           <div class="nodoc-box">
             <h2>该目录暂无 图片说明.md</h2>
             <p>
-              已自动完成只读扫描并补全元信息（共 ${proj ? proj.imageCount : 0} 张图片）。为保持对资产目录的严格只读，软件不会自动生成文档。
+              已自动完成只读扫描并补全元信息（共 ${imgCount} 张图片）。为保持对资产目录的严格只读，软件不会自动生成文档。
             </p>
             <div class="nodoc-actions">
               <button type="button" class="btn btn-primary" id="switchToGalleryBtn">打开网格画廊浏览</button>
-              ${proj ? `<button type="button" class="btn btn-secondary" data-action="open-folder" data-abs-path="${escapeHtml(proj.absolutePath)}">${ICONS.folder}<span>在资源管理器中打开目录</span></button>` : ''}
+              ${openAbsPath ? `<button type="button" class="btn btn-secondary" data-action="open-folder" data-abs-path="${escapeHtml(openAbsPath)}">${ICONS.folder}<span>在资源管理器中打开目录</span></button>` : ''}
             </div>
           </div>
         `;
@@ -853,6 +1111,7 @@
       }
 
       el.docSummaryBar.classList.remove('hidden');
+      const hasSingleDocFile = !!res.docPath;
       el.docSummaryBar.innerHTML = `
         <div class="doc-summary-left">
           <span class="meta-pill">${ICONS.doc}<span>${escapeHtml(res.docFileName)}</span></span>
@@ -861,10 +1120,11 @@
           <span class="meta-pill tabular">可定位链接 ${res.resolvedLinkCount}</span>
           ${res.brokenLinkCount > 0 ? `<span class="meta-pill amber tabular">${ICONS.broken}<span>历史断链 ${res.brokenLinkCount}</span></span>` : ''}
         </div>
+        ${hasSingleDocFile ? `
         <div class="doc-summary-right">
           <button type="button" class="mini-btn" data-action="locate-file" data-abs-path="${escapeHtml(res.docPath)}">${ICONS.locate}<span>定位文档文件</span></button>
           <button type="button" class="mini-btn" data-action="open-default" data-abs-path="${escapeHtml(res.docPath)}">${ICONS.external}<span>外部打开</span></button>
-        </div>
+        </div>` : ''}
       `;
 
       el.docContent.innerHTML = res.html;
@@ -897,7 +1157,7 @@
       const url = target.dataset.url;
       if (url) rpc('openExternal', { url }).then((r) => showToast(r.message)).catch((err) => showToast(err.message));
     } else if (action === 'open-folder-view') {
-      const proj = target.dataset.project;
+      const proj = target.dataset.projectKey || target.dataset.project;
       const sub = target.dataset.subfolder || '';
       if (proj) selectProject(proj, sub, 'gallery');
     }
@@ -953,7 +1213,7 @@
   let lastRenderedRange = '';
 
   function renderGallerySummaryBanner() {
-    const proj = state.selectedProject !== '__root__' ? state.projectsByName.get(state.selectedProject) : null;
+    const proj = resolveProject(state.selectedProject);
     if (!proj || (!proj.subfolders?.length && proj.hasDoc)) {
       el.gallerySummaryBanner.classList.add('hidden');
       return;
@@ -1001,10 +1261,17 @@
 
     if (state.groupByFolder) {
       const groups = new Map();
+      const multiLib = (state.snapshot?.libraries?.length || 0) > 1;
       for (const a of state.filteredAssets) {
-        const key = state.selectedProject === '__root__'
-          ? (a.subfolder ? `${a.projectName}/${a.subfolder}` : a.projectName)
-          : (a.subfolder || '(项目根目录)');
+        let key;
+        if (state.selectedProject === '__root__') {
+          const libPrefix = multiLib && a.libraryName ? `${a.libraryName}/` : '';
+          key = a.subfolder ? `${libPrefix}${a.projectName}/${a.subfolder}` : `${libPrefix}${a.projectName}`;
+        } else if (isRootScope(state.selectedProject)) {
+          key = a.subfolder ? `${a.projectName}/${a.subfolder}` : a.projectName;
+        } else {
+          key = a.subfolder || '(项目根目录)';
+        }
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(a);
       }
@@ -1062,7 +1329,7 @@
       endIdx++;
     }
 
-    const rangeKey = `${startIdx}:${endIdx}:${state.selectedAssetId || ''}:${state.snapshot?.scanVersion || 0}:${state.cardDensity}`;
+    const rangeKey = `${startIdx}:${endIdx}:${state.selectedAssetId || ''}:${state.snapshot?.scanVersion || 0}:${state.cardDensity}:${state.colorFilterHex || ''}:${state.colorSimilarity}:${state.colorIndex.indexed}`;
     if (rangeKey === lastRenderedRange) return;
     lastRenderedRange = rangeKey;
 
@@ -1115,6 +1382,10 @@
         const animBadge = asset.isAnimated
           ? `<span class="card-badge anim">${asset.format === 'WEBP' ? 'WEBP 动' : 'GIF'} ${asset.frameCount}f</span>`
           : '';
+        const colorMatch = state.colorFilterHex ? state.colorScores.get(asset.id) : null;
+        const colorBadge = colorMatch
+          ? `<span class="card-badge color-match tabular" title="色彩相似度 ${colorMatch.matchPct}%"><span class="card-badge-dot" style="background:${colorMatch.bestHex}"></span>${colorMatch.matchPct}%</span>`
+          : '';
         const docDot = asset.isDocumented
           ? '<span class="card-doc-dot" title="已在图片说明中登记"></span>'
           : '';
@@ -1129,7 +1400,7 @@
         card.innerHTML = `
           <div class="card-thumb-box">
             <img src="${assetThumbUrl(asset)}" alt="${escapeHtml(asset.fileName)}" class="${imgClass}"${imgStyle} loading="lazy" decoding="async" />
-            <div class="card-badges">${animBadge}${docDot}</div>
+            <div class="card-badges">${colorBadge}${animBadge}${docDot}</div>
             <button type="button" class="card-locate-btn" data-locate-id="${escapeHtml(asset.id)}" title="在资源管理器中定位高亮" aria-label="定位文件">${ICONS.locate}</button>
           </div>
           <div class="card-info">
@@ -1979,8 +2250,11 @@
     el.metaFormat.textContent = fmtText;
     el.metaSize.textContent = formatBytes(asset.fileSize);
     el.metaMtime.textContent = asset.lastWriteIso || '-';
-    el.metaProject.textContent = asset.projectName + (asset.subfolder ? ` / ${asset.subfolder}` : '');
+    const multiLib = (state.snapshot?.libraries?.length || 0) > 1;
+    const libPrefix = multiLib && asset.libraryName ? `${asset.libraryName} / ` : '';
+    el.metaProject.textContent = libPrefix + asset.projectName + (asset.subfolder ? ` / ${asset.subfolder}` : '');
     el.metaAbsPath.textContent = asset.absolutePath;
+    renderInspectorPalette(asset);
   }
 
   el.previewImage.addEventListener('load', () => applyPreviewTransform(false));
@@ -2483,23 +2757,1003 @@
     }
   });
 
-  document.addEventListener('click', () => {
+  function closeLibraryPopover() {
+    el.libraryPopover.classList.add('hidden');
+    el.libraryPickerBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  function closeColorPopover() {
+    el.colorPopover.classList.add('hidden');
+    el.colorFilterBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  document.addEventListener('click', (e) => {
     el.copyMenu.classList.add('hidden');
     el.contextMenu.classList.add('hidden');
+    if (!e.target.closest('.library-picker-wrap')) {
+      closeLibraryPopover();
+    }
+    if (!e.target.closest('.color-filter-wrap') && !e.target.closest('#colorPopover')) {
+      closeColorPopover();
+    }
   });
 
+  // ---------------- Eagle-Style Color Filter Engine & Palette UI ----------------
+  const COLOR_PRESETS = [
+    { hex: '#E53935', name: '红' },
+    { hex: '#FB8C00', name: '橙' },
+    { hex: '#FDD835', name: '黄' },
+    { hex: '#8BC34A', name: '嫩绿' },
+    { hex: '#2E7D32', name: '深绿' },
+    { hex: '#00ACC1', name: '青' },
+    { hex: '#29B6F6', name: '天蓝' },
+    { hex: '#1E88E5', name: '蓝' },
+    { hex: '#3949AB', name: '靛蓝' },
+    { hex: '#8E24AA', name: '紫' },
+    { hex: '#D81B60', name: '品红' },
+    { hex: '#795548', name: '棕' },
+    { hex: '#F5F5F5', name: '白' },
+    { hex: '#9E9E9E', name: '浅灰' },
+    { hex: '#424242', name: '深灰' },
+    { hex: '#141414', name: '黑' }
+  ];
+
+  const paletteLabCache = new Map(); // `${id}:${ticks}` -> [{ r, g, b, hex, weight, L, a, bLab, chroma }]
+  let colorPollTimer = null;
+  const webpPendingSet = new Set();
+  const webpQueue = [];
+  let webpActiveWorkers = 0;
+  let webpSaveBuffer = [];
+  let webpSaveTimer = null;
+
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function rgbToOklab(r255, g255, b255) {
+    const lr = srgbToLinear(r255 / 255);
+    const lg = srgbToLinear(g255 / 255);
+    const lb = srgbToLinear(b255 / 255);
+    const l = 0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb;
+    const m = 0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb;
+    const s = 0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb;
+    const lc = Math.cbrt(l);
+    const mc = Math.cbrt(m);
+    const sc = Math.cbrt(s);
+    return {
+      L: 0.2104542553 * lc + 0.7936177850 * mc - 0.0040720468 * sc,
+      a: 1.9779984951 * lc - 2.4285922050 * mc + 0.4505937099 * sc,
+      b: 0.0259040371 * lc + 0.7827717662 * mc - 0.8086757660 * sc
+    };
+  }
+
+  function normalizeHex(raw) {
+    if (!raw) return null;
+    let s = String(raw).trim().toUpperCase();
+    if (!s.startsWith('#')) s = '#' + s;
+    if (/^#[0-9A-F]{3}$/.test(s)) {
+      s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    }
+    return /^#[0-9A-F]{6}$/.test(s) ? s : null;
+  }
+
+  function hexToRgb(hex) {
+    const clean = normalizeHex(hex);
+    if (!clean) return null;
+    const n = parseInt(clean.slice(1), 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+  }
+
+  function rgbToHsv(r, g, b) {
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const d = max - min;
+    let h = 0;
+    if (d > 1e-6) {
+      if (max === rn) h = ((gn - bn) / d) % 6;
+      else if (max === gn) h = (bn - rn) / d + 2;
+      else h = (rn - gn) / d + 4;
+      h = (h * 60 + 360) % 360;
+    }
+    const s = max === 0 ? 0 : d / max;
+    return { h, s, v: max };
+  }
+
+  function hsvToRgb(h, s, v) {
+    const hn = ((h % 360) + 360) % 360;
+    const c = v * s;
+    const x = c * (1 - Math.abs(((hn / 60) % 2) - 1));
+    const m = v - c;
+    let rn = 0, gn = 0, bn = 0;
+    if (hn < 60) { rn = c; gn = x; }
+    else if (hn < 120) { rn = x; gn = c; }
+    else if (hn < 180) { gn = c; bn = x; }
+    else if (hn < 240) { gn = x; bn = c; }
+    else if (hn < 300) { rn = x; bn = c; }
+    else { rn = c; bn = x; }
+    return {
+      r: Math.round((rn + m) * 255),
+      g: Math.round((gn + m) * 255),
+      b: Math.round((bn + m) * 255)
+    };
+  }
+
+  function packSwatch(r, g, b, weight) {
+    const w = Math.max(1, Math.min(100, Math.round(weight)));
+    return ((((r & 255) << 24) | ((g & 255) << 16) | ((b & 255) << 8) | (w & 255)) >>> 0);
+  }
+
+  function unpackSwatch(packed) {
+    const u = packed >>> 0;
+    const r = (u >>> 24) & 255;
+    const g = (u >>> 16) & 255;
+    const b = (u >>> 8) & 255;
+    const weight = u & 255;
+    return { r, g, b, weight, hex: rgbToHex(r, g, b) };
+  }
+
+  function getDecodedPalette(asset) {
+    if (!asset || !Array.isArray(asset.palette) || asset.palette.length === 0) return null;
+    const key = `${asset.id}:${asset.lastWriteTicks}`;
+    const cached = paletteLabCache.get(key);
+    if (cached) return cached;
+
+    const decoded = [];
+    for (const packed of asset.palette) {
+      const sw = unpackSwatch(packed);
+      const lab = rgbToOklab(sw.r, sw.g, sw.b);
+      decoded.push({
+        r: sw.r,
+        g: sw.g,
+        b: sw.b,
+        hex: sw.hex,
+        weight: sw.weight,
+        L: lab.L,
+        a: lab.a,
+        bLab: lab.b,
+        chroma: Math.hypot(lab.a, lab.b)
+      });
+    }
+    paletteLabCache.set(key, decoded);
+    return decoded;
+  }
+
+  function buildColorFilterContext(hex, similarity) {
+    const rgb = hexToRgb(hex);
+    if (!rgb) return null;
+    const lab = rgbToOklab(rgb.r, rgb.g, rgb.b);
+    const chroma = Math.hypot(lab.a, lab.b);
+    const simClamped = Math.max(50, Math.min(95, Number(similarity) || 75));
+    const maxDist = 0.04 + Math.pow((100 - simClamped) / 50, 1.15) * 0.26;
+    return {
+      hex: normalizeHex(hex),
+      L: lab.L,
+      a: lab.a,
+      b: lab.b,
+      chroma,
+      isNeutral: chroma < 0.038,
+      isVivid: chroma > 0.08,
+      maxDist
+    };
+  }
+
+  function evaluateAssetColorMatch(asset, ctx) {
+    const swatches = getDecodedPalette(asset);
+    if (!swatches || swatches.length === 0) return null;
+
+    const minWeight = swatches.length <= 2 ? 1 : 3;
+    let bestSim = -1;
+    let bestDist = Infinity;
+    let bestHex = null;
+    let matchedWeight = 0;
+
+    for (const sw of swatches) {
+      if (sw.weight < minWeight) continue;
+      const dl = ctx.L - sw.L;
+      const da = ctx.a - sw.a;
+      const db = ctx.b - sw.bLab;
+
+      let dist;
+      if (ctx.isNeutral) {
+        // Penalize chromatic tint when filtering black/white/gray
+        dist = Math.hypot(dl, da * 1.85, db * 1.85);
+      } else {
+        dist = Math.hypot(dl, da, db);
+        if (ctx.isVivid && sw.chroma < 0.028) {
+          dist += 0.065;
+        }
+      }
+
+      if (dist <= ctx.maxDist) {
+        const sim = 1 - dist / ctx.maxDist;
+        matchedWeight += sw.weight;
+        if (sim > bestSim) {
+          bestSim = sim;
+          bestDist = dist;
+          bestHex = sw.hex;
+        }
+      }
+    }
+
+    if (bestSim < 0) return null;
+    const coverageBoost = Math.min(1, matchedWeight / 55);
+    const score = bestSim * 0.68 + coverageBoost * 0.32;
+    const matchPct = Math.round(Math.max(1, Math.min(99, (1 - bestDist / Math.max(0.28, ctx.maxDist * 1.15)) * 100)));
+    return { score, matchPct, bestHex };
+  }
+
+  function syncColorIndexFromSnapshot(snapshot) {
+    const assets = snapshot?.assets || [];
+    let indexed = 0;
+    for (const a of assets) {
+      if (Array.isArray(a.palette)) indexed++;
+    }
+    const total = assets.length;
+    state.colorIndex = {
+      indexed,
+      total,
+      isIndexing: indexed < total,
+      scanVersion: snapshot?.scanVersion || 0
+    };
+    updateColorIndexProgressUi();
+    scheduleWebpFallbackExtraction();
+    if (!isWebView2 && state.colorIndex.isIndexing) {
+      startFallbackColorPolling();
+    }
+  }
+
+  function handleColorIndexBatchUpdate(msg) {
+    if (!msg || !state.snapshot) return;
+    if (msg.scanVersion && state.snapshot.scanVersion && msg.scanVersion !== state.snapshot.scanVersion) {
+      return;
+    }
+
+    let touchedSelected = false;
+    let updatedCount = 0;
+    const palettes = msg.palettes || {};
+    for (const [assetId, pal] of Object.entries(palettes)) {
+      const asset = state.assetsById.get(assetId);
+      if (!asset || !Array.isArray(pal)) continue;
+      asset.palette = pal;
+      paletteLabCache.delete(`${asset.id}:${asset.lastWriteTicks}`);
+      updatedCount++;
+      if (asset.id === state.selectedAssetId) {
+        touchedSelected = true;
+      }
+    }
+
+    state.colorIndex = {
+      indexed: typeof msg.indexed === 'number' ? msg.indexed : state.colorIndex.indexed,
+      total: typeof msg.total === 'number' ? msg.total : state.colorIndex.total,
+      isIndexing: Boolean(msg.isIndexing),
+      scanVersion: msg.scanVersion || state.colorIndex.scanVersion
+    };
+
+    updateColorIndexProgressUi();
+
+    if (touchedSelected && state.selectedAssetId) {
+      const sel = state.assetsById.get(state.selectedAssetId);
+      if (sel) renderInspectorPalette(sel);
+    }
+
+    if (state.colorFilterHex && updatedCount > 0) {
+      rebuildFilteredAssets();
+      updateCenterHeader();
+      updateNavigationCounters();
+      if (state.viewMode === 'gallery') renderGallery(true);
+    }
+
+    if (!state.colorIndex.isIndexing) {
+      scheduleWebpFallbackExtraction();
+    }
+  }
+
+  function startFallbackColorPolling() {
+    clearTimeout(colorPollTimer);
+    if (isWebView2 || !state.colorIndex.isIndexing) return;
+    colorPollTimer = setTimeout(async () => {
+      try {
+        const res = await rpc('getColorIndexStatus', { includePalettes: true });
+        if (res && res.status) {
+          handleColorIndexBatchUpdate({
+            scanVersion: res.status.scanVersion,
+            indexed: res.status.indexed,
+            total: res.status.total,
+            isIndexing: res.status.isIndexing,
+            palettes: res.palettes || {}
+          });
+        }
+      } catch {
+        // Ignore transient poll error
+      }
+      if (state.colorIndex.isIndexing) {
+        startFallbackColorPolling();
+      }
+    }, 1200);
+  }
+
+  function updateColorIndexProgressUi() {
+    const ci = state.colorIndex;
+    const show = ci.total > 0 && ci.indexed < ci.total;
+    el.colorIndexProgress.classList.toggle('hidden', !show);
+    if (!show) return;
+    const pct = Math.min(99, Math.round((ci.indexed / Math.max(1, ci.total)) * 100));
+    el.colorIndexProgressText.textContent = `正在建立色彩索引 ${ci.indexed} / ${ci.total}`;
+    el.colorIndexProgressPct.textContent = `${pct}%`;
+    el.colorIndexBarFill.style.width = `${pct}%`;
+  }
+
+  function updateColorMatchCountBadge() {
+    if (!state.colorFilterHex) {
+      el.colorPopMatchCount.classList.add('hidden');
+      return;
+    }
+    el.colorPopMatchCount.textContent = `命中 ${state.filteredAssets.length} 张`;
+    el.colorPopMatchCount.classList.remove('hidden');
+  }
+
+  function syncColorFilterButtonUi() {
+    const active = !!state.colorFilterHex;
+    el.colorFilterBtn.classList.toggle('has-color', active);
+    el.colorFilterBtn.classList.toggle('active', active);
+    el.colorFilterSwatch.classList.toggle('rainbow', !active);
+    el.colorFilterSwatch.style.background = active ? state.colorFilterHex : '';
+    el.colorFilterLabel.textContent = active ? state.colorFilterHex : '颜色';
+    el.colorFilterTolBadge.textContent = `${state.colorSimilarity}%`;
+    el.colorFilterTolBadge.classList.toggle('hidden', !active);
+    el.colorFilterClearBtn.classList.toggle('hidden', !active);
+    el.colorPopoverResetBtn.disabled = !active;
+
+    for (const btn of el.colorPresetGrid.querySelectorAll('.color-preset-swatch')) {
+      btn.classList.toggle('active', active && btn.dataset.hex === state.colorFilterHex);
+    }
+
+    updateColorMatchCountBadge();
+  }
+
+  function renderColorSvCanvas() {
+    const canvas = el.colorSvCanvas;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width;
+    const h = canvas.height;
+    const hueRgb = hsvToRgb(state.colorPickerHsv.h, 1, 1);
+
+    ctx.fillStyle = `rgb(${hueRgb.r}, ${hueRgb.g}, ${hueRgb.b})`;
+    ctx.fillRect(0, 0, w, h);
+
+    const whiteGrad = ctx.createLinearGradient(0, 0, w, 0);
+    whiteGrad.addColorStop(0, 'rgba(255,255,255,1)');
+    whiteGrad.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = whiteGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    const blackGrad = ctx.createLinearGradient(0, 0, 0, h);
+    blackGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    blackGrad.addColorStop(1, 'rgba(0,0,0,1)');
+    ctx.fillStyle = blackGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    const cx = Math.max(0, Math.min(1, state.colorPickerHsv.s)) * w;
+    const cy = Math.max(0, Math.min(1, 1 - state.colorPickerHsv.v)) * h;
+    el.colorSvCursor.style.left = `${cx}px`;
+    el.colorSvCursor.style.top = `${cy}px`;
+    el.colorHueSlider.value = String(Math.round(state.colorPickerHsv.h));
+
+    const curRgb = hsvToRgb(state.colorPickerHsv.h, state.colorPickerHsv.s, state.colorPickerHsv.v);
+    const curHex = rgbToHex(curRgb.r, curRgb.g, curRgb.b);
+    el.colorPreviewChip.style.background = curHex;
+    if (document.activeElement !== el.colorHexInput) {
+      el.colorHexInput.value = curHex;
+    }
+  }
+
+  function applyColorFilter(hex, { fromPicker = false, switchToGallery = true } = {}) {
+    const norm = normalizeHex(hex);
+    if (!norm) return;
+
+    const wasActive = !!state.colorFilterHex;
+    state.colorFilterHex = norm;
+
+    if (!fromPicker) {
+      const rgb = hexToRgb(norm);
+      if (rgb) {
+        state.colorPickerHsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+        renderColorSvCanvas();
+      }
+    }
+
+    // Automatically sort by color match when entering color filter (remember prior sort)
+    if (!wasActive && state.sortBy !== 'color') {
+      state.sortBeforeColorFilter = state.sortBy;
+      state.sortBy = 'color';
+      el.sortSelect.value = 'color';
+    }
+
+    syncColorFilterButtonUi();
+    if (switchToGallery && state.viewMode !== 'gallery') {
+      state.viewMode = 'gallery';
+      syncViewModeUi();
+    }
+    onSearchOrFilterChanged();
+  }
+
+  function clearColorFilter() {
+    if (!state.colorFilterHex) return;
+    state.colorFilterHex = null;
+    state.colorScores.clear();
+
+    if (state.sortBy === 'color') {
+      const restore = state.sortBeforeColorFilter || 'name';
+      state.sortBy = restore;
+      el.sortSelect.value = restore;
+    }
+    state.sortBeforeColorFilter = null;
+
+    syncColorFilterButtonUi();
+    onSearchOrFilterChanged();
+  }
+
+  function positionColorPopover() {
+    const btnRect = el.colorFilterBtn.getBoundingClientRect();
+    const popW = 260;
+    const popH = el.colorPopover.offsetHeight || 355;
+    let left = btnRect.left;
+    let top = btnRect.bottom + 6;
+
+    if (left + popW > window.innerWidth - 10) {
+      left = Math.max(10, window.innerWidth - popW - 10);
+    }
+    if (top + popH > window.innerHeight - 10) {
+      top = Math.max(10, btnRect.top - popH - 6);
+    }
+
+    el.colorPopover.style.left = `${Math.round(left)}px`;
+    el.colorPopover.style.top = `${Math.round(top)}px`;
+  }
+
+  function openColorPopover() {
+    closeLibraryPopover();
+    el.colorPopover.classList.remove('hidden');
+    el.colorFilterBtn.setAttribute('aria-expanded', 'true');
+    if (state.colorFilterHex) {
+      const rgb = hexToRgb(state.colorFilterHex);
+      if (rgb) state.colorPickerHsv = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    }
+    el.colorSimilaritySlider.value = String(state.colorSimilarity);
+    el.colorSimilarityValue.textContent = `${state.colorSimilarity}%`;
+    renderColorSvCanvas();
+    updateColorIndexProgressUi();
+    updateColorMatchCountBadge();
+    positionColorPopover();
+  }
+
+  function renderInspectorPalette(asset) {
+    if (!el.metaPaletteSection) return;
+    if (!asset) {
+      el.metaPaletteSection.classList.add('hidden');
+      return;
+    }
+
+    // Not yet indexed
+    if (!Array.isArray(asset.palette)) {
+      el.metaPaletteSection.classList.remove('hidden');
+      el.metaPaletteBar.innerHTML = '';
+      el.metaPaletteChips.innerHTML = '<span class="meta-palette-loading">正在提取主色调...</span>';
+      if (asset.format === 'WEBP') {
+        enqueueWebpFallbackAsset(asset, true);
+      }
+      return;
+    }
+
+    // Indexed but empty (e.g. fully transparent)
+    if (asset.palette.length === 0) {
+      el.metaPaletteSection.classList.add('hidden');
+      return;
+    }
+
+    const swatches = asset.palette.map(unpackSwatch);
+    el.metaPaletteSection.classList.remove('hidden');
+
+    const barFrag = document.createDocumentFragment();
+    const chipFrag = document.createDocumentFragment();
+
+    for (const sw of swatches) {
+      const seg = document.createElement('button');
+      seg.type = 'button';
+      seg.className = 'meta-palette-seg';
+      seg.style.flex = `${Math.max(4, sw.weight)} 1 0%`;
+      seg.style.background = sw.hex;
+      seg.dataset.filterHex = sw.hex;
+      seg.title = `点击按 ${sw.hex} (${sw.weight}%) 筛选相似素材`;
+      seg.setAttribute('aria-label', `按颜色 ${sw.hex} 筛选`);
+      barFrag.appendChild(seg);
+
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'meta-palette-chip';
+      chip.dataset.copyHex = sw.hex;
+      chip.title = `单击复制 ${sw.hex} · 双击筛选同色素材`;
+      chip.innerHTML = `<span class="meta-palette-chip-dot" style="background:${sw.hex}"></span><span>${sw.hex}</span><span class="meta-palette-chip-pct">${sw.weight}%</span>`;
+      chipFrag.appendChild(chip);
+    }
+
+    el.metaPaletteBar.innerHTML = '';
+    el.metaPaletteBar.appendChild(barFrag);
+    el.metaPaletteChips.innerHTML = '';
+    el.metaPaletteChips.appendChild(chipFrag);
+  }
+
+  // ---- WebP Frontend Canvas Fallback Palette Extractor (Zero Extra NuGet Deps) ----
+  function extractPaletteFromImageData(imgData) {
+    const data = imgData.data;
+    const totalPixels = imgData.width * imgData.height;
+    const step = Math.max(1, Math.floor(Math.max(imgData.width, imgData.height) / 96));
+    const buckets = new Map();
+    let totalOpaque = 0;
+
+    for (let y = 0; y < imgData.height; y += step) {
+      const row = y * imgData.width;
+      for (let x = 0; x < imgData.width; x += step) {
+        const idx = (row + x) * 4;
+        if (data[idx + 3] < 128) continue;
+        const r = data[idx], g = data[idx + 1], b = data[idx + 2];
+        const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+        let acc = buckets.get(key);
+        if (!acc) {
+          acc = { sr: 0, sg: 0, sb: 0, c: 0 };
+          buckets.set(key, acc);
+        }
+        acc.sr += r; acc.sg += g; acc.sb += b; acc.c++;
+        totalOpaque++;
+      }
+    }
+
+    if (totalOpaque === 0 || totalPixels === 0) return [];
+
+    const pts = [];
+    for (const acc of buckets.values()) {
+      const r = acc.sr / acc.c, g = acc.sg / acc.c, b = acc.sb / acc.c;
+      const lab = rgbToOklab(r, g, b);
+      pts.push({ r, g, b, L: lab.L, a: lab.a, bLab: lab.b, c: acc.c });
+    }
+
+    const packAll = (list) => list.map((p) => packSwatch(
+      Math.round(p.r),
+      Math.round(p.g),
+      Math.round(p.b),
+      Math.max(1, Math.min(100, Math.round((p.c * 100) / totalOpaque)))
+    ));
+
+    if (pts.length <= 6) {
+      pts.sort((a, b) => b.c - a.c);
+      return packAll(pts);
+    }
+
+    // Deterministic K-Means++ in OKLab (K=8)
+    const k = Math.min(8, pts.length);
+    const centers = [];
+    let bestFirst = 0;
+    for (let i = 1; i < pts.length; i++) if (pts[i].c > pts[bestFirst].c) bestFirst = i;
+    centers.push({ L: pts[bestFirst].L, a: pts[bestFirst].a, b: pts[bestFirst].bLab });
+    const minD2 = new Float64Array(pts.length).fill(Infinity);
+
+    for (let c = 1; c < k; c++) {
+      const prev = centers[c - 1];
+      let bestScore = -1, bestIdx = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const dl = pts[i].L - prev.L, da = pts[i].a - prev.a, db = pts[i].bLab - prev.b;
+        const d2 = dl * dl + da * da + db * db;
+        if (d2 < minD2[i]) minD2[i] = d2;
+        const sc = minD2[i] * pts[i].c;
+        if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+      }
+      centers.push({ L: pts[bestIdx].L, a: pts[bestIdx].a, b: pts[bestIdx].bLab });
+    }
+
+    const assign = new Int32Array(pts.length);
+    for (let iter = 0; iter < 12; iter++) {
+      let changed = false;
+      for (let i = 0; i < pts.length; i++) {
+        let bestC = 0, bestD2 = Infinity;
+        for (let c = 0; c < k; c++) {
+          const dl = pts[i].L - centers[c].L, da = pts[i].a - centers[c].a, db = pts[i].bLab - centers[c].b;
+          const d2 = dl * dl + da * da + db * db;
+          if (d2 < bestD2) { bestD2 = d2; bestC = c; }
+        }
+        if (assign[i] !== bestC) { assign[i] = bestC; changed = true; }
+      }
+      const sL = new Float64Array(k), sA = new Float64Array(k), sB = new Float64Array(k), cnt = new Float64Array(k);
+      for (let i = 0; i < pts.length; i++) {
+        const c = assign[i], w = pts[i].c;
+        cnt[c] += w; sL[c] += pts[i].L * w; sA[c] += pts[i].a * w; sB[c] += pts[i].bLab * w;
+      }
+      for (let c = 0; c < k; c++) {
+        if (cnt[c] > 0) { centers[c].L = sL[c] / cnt[c]; centers[c].a = sA[c] / cnt[c]; centers[c].b = sB[c] / cnt[c]; }
+      }
+      if (!changed && iter > 0) break;
+    }
+
+    const sums = Array.from({ length: k }, () => ({ sr: 0, sg: 0, sb: 0, c: 0 }));
+    for (let i = 0; i < pts.length; i++) {
+      const s = sums[assign[i]], w = pts[i].c;
+      s.sr += pts[i].r * w; s.sg += pts[i].g * w; s.sb += pts[i].b * w; s.c += w;
+    }
+
+    let clusters = sums.filter((s) => s.c > 0).map((s) => {
+      const r = s.sr / s.c, g = s.sg / s.c, b = s.sb / s.c;
+      const lab = rgbToOklab(r, g, b);
+      return { r, g, b, L: lab.L, a: lab.a, bLab: lab.b, c: s.c };
+    });
+
+    clusters.sort((a, b) => b.c - a.c);
+    const merged = [];
+    for (const cand of clusters) {
+      let target = null;
+      for (const ex of merged) {
+        if (Math.hypot(cand.L - ex.L, cand.a - ex.a, cand.bLab - ex.bLab) < 0.042) { target = ex; break; }
+      }
+      if (target) {
+        const tot = target.c + cand.c;
+        target.r = (target.r * target.c + cand.r * cand.c) / tot;
+        target.g = (target.g * target.c + cand.g * cand.c) / tot;
+        target.b = (target.b * target.c + cand.b * cand.c) / tot;
+        const lab = rgbToOklab(target.r, target.g, target.b);
+        target.L = lab.L; target.a = lab.a; target.bLab = lab.b; target.c = tot;
+      } else {
+        merged.push(cand);
+      }
+    }
+
+    const sig = merged.filter((m) => m.c * 200 >= totalOpaque);
+    const pool = sig.length > 0 ? sig : merged;
+    pool.sort((a, b) => {
+      const sa = (a.c / totalOpaque) * (1 + 1.95 * Math.hypot(a.a, a.bLab));
+      const sb = (b.c / totalOpaque) * (1 + 1.95 * Math.hypot(b.a, b.bLab));
+      return sb - sa;
+    });
+    const top6 = pool.slice(0, 6).sort((a, b) => b.c - a.c);
+    return packAll(top6);
+  }
+
+  function enqueueWebpFallbackAsset(asset, highPriority = false) {
+    if (!asset || asset.format !== 'WEBP' || Array.isArray(asset.palette)) return;
+    if (webpPendingSet.has(asset.id)) return;
+    webpPendingSet.add(asset.id);
+    if (highPriority) webpQueue.unshift(asset.id);
+    else webpQueue.push(asset.id);
+    pumpWebpFallbackQueue();
+  }
+
+  function scheduleWebpFallbackExtraction() {
+    if (!state.snapshot) return;
+    for (const a of state.snapshot.assets || []) {
+      if (a.format === 'WEBP' && !Array.isArray(a.palette)) {
+        enqueueWebpFallbackAsset(a, a.id === state.selectedAssetId);
+      }
+    }
+  }
+
+  function flushWebpSaveBuffer() {
+    clearTimeout(webpSaveTimer);
+    webpSaveTimer = null;
+    if (webpSaveBuffer.length === 0) return;
+    const batch = webpSaveBuffer.splice(0, webpSaveBuffer.length);
+    rpc('saveAssetPalettes', { items: batch }).catch(() => {});
+  }
+
+  function pumpWebpFallbackQueue() {
+    while (webpActiveWorkers < 2 && webpQueue.length > 0) {
+      const assetId = webpQueue.shift();
+      const asset = state.assetsById.get(assetId);
+      if (!asset || Array.isArray(asset.palette)) {
+        webpPendingSet.delete(assetId);
+        continue;
+      }
+      webpActiveWorkers++;
+      extractWebpAssetPaletteClient(asset)
+        .then((palette) => {
+          asset.palette = palette;
+          paletteLabCache.delete(`${asset.id}:${asset.lastWriteTicks}`);
+          webpSaveBuffer.push({ assetId: asset.id, palette });
+          if (webpSaveBuffer.length >= 10) flushWebpSaveBuffer();
+          else if (!webpSaveTimer) webpSaveTimer = setTimeout(flushWebpSaveBuffer, 450);
+
+          if (asset.id === state.selectedAssetId) renderInspectorPalette(asset);
+          if (state.colorFilterHex) {
+            rebuildFilteredAssets();
+            updateCenterHeader();
+            if (state.viewMode === 'gallery') renderGallery(true);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          webpPendingSet.delete(assetId);
+          webpActiveWorkers--;
+          if (webpQueue.length === 0 && webpActiveWorkers === 0) {
+            flushWebpSaveBuffer();
+          } else {
+            pumpWebpFallbackQueue();
+          }
+        });
+    }
+  }
+
+  function extractWebpAssetPaletteClient(asset) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        try {
+          const nw = img.naturalWidth || 0;
+          const nh = img.naturalHeight || 0;
+          if (!nw || !nh) { resolve([]); return; }
+          const small = nw <= 256 && nh <= 256;
+          const scale = small ? 1 : Math.min(1, 96 / Math.max(nw, nh));
+          const cw = Math.max(1, Math.round(nw * scale));
+          const ch = Math.max(1, Math.round(nh * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          ctx.imageSmoothingEnabled = !small;
+          ctx.drawImage(img, 0, 0, cw, ch);
+          const imgData = ctx.getImageData(0, 0, cw, ch);
+          resolve(extractPaletteFromImageData(imgData));
+        } catch {
+          resolve([]);
+        }
+      };
+      img.onerror = () => resolve([]);
+      img.src = assetRawUrl(asset);
+    });
+  }
+
+  function initColorFilterControls() {
+    // 1) Populate 16 preset swatches
+    const frag = document.createDocumentFragment();
+    for (const preset of COLOR_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'color-preset-swatch';
+      btn.dataset.hex = preset.hex;
+      btn.style.background = preset.hex;
+      btn.title = `${preset.name} ${preset.hex}`;
+      btn.setAttribute('aria-label', `${preset.name} ${preset.hex}`);
+      frag.appendChild(btn);
+    }
+    el.colorPresetGrid.innerHTML = '';
+    el.colorPresetGrid.appendChild(frag);
+
+    // 2) Show EyeDropper button if Chromium/WebView2 supports it
+    if (typeof window.EyeDropper === 'function') {
+      el.colorEyedropperBtn.classList.remove('hidden');
+    }
+
+    // 3) Trigger button & inline clear button
+    el.colorFilterBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (e.target.closest('#colorFilterClearBtn')) {
+        clearColorFilter();
+        return;
+      }
+      if (el.colorPopover.classList.contains('hidden')) openColorPopover();
+      else closeColorPopover();
+    });
+
+    el.colorPopover.addEventListener('click', (e) => e.stopPropagation());
+
+    el.colorPopoverResetBtn.addEventListener('click', () => {
+      clearColorFilter();
+    });
+
+    // 4) Preset swatch clicks
+    el.colorPresetGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.color-preset-swatch');
+      if (!btn || !btn.dataset.hex) return;
+      if (state.colorFilterHex === btn.dataset.hex) {
+        clearColorFilter();
+      } else {
+        applyColorFilter(btn.dataset.hex);
+      }
+    });
+
+    // 5) SV Canvas dragging
+    let svDragging = false;
+    const updateSvFromPointer = (clientX, clientY) => {
+      const rect = el.colorSvCanvas.getBoundingClientRect();
+      const s = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const v = Math.max(0, Math.min(1, 1 - (clientY - rect.top) / Math.max(1, rect.height)));
+      state.colorPickerHsv.s = s;
+      state.colorPickerHsv.v = v;
+      renderColorSvCanvas();
+      const rgb = hsvToRgb(state.colorPickerHsv.h, s, v);
+      applyColorFilter(rgbToHex(rgb.r, rgb.g, rgb.b), { fromPicker: true });
+    };
+
+    el.colorSvCanvas.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      svDragging = true;
+      el.colorSvCanvas.setPointerCapture(e.pointerId);
+      updateSvFromPointer(e.clientX, e.clientY);
+    });
+    el.colorSvCanvas.addEventListener('pointermove', (e) => {
+      if (!svDragging) return;
+      updateSvFromPointer(e.clientX, e.clientY);
+    });
+    const endSvDrag = () => { svDragging = false; };
+    el.colorSvCanvas.addEventListener('pointerup', endSvDrag);
+    el.colorSvCanvas.addEventListener('pointercancel', endSvDrag);
+
+    // 6) Hue slider
+    el.colorHueSlider.addEventListener('input', () => {
+      state.colorPickerHsv.h = Number(el.colorHueSlider.value) || 0;
+      renderColorSvCanvas();
+      const rgb = hsvToRgb(state.colorPickerHsv.h, state.colorPickerHsv.s, state.colorPickerHsv.v);
+      applyColorFilter(rgbToHex(rgb.r, rgb.g, rgb.b), { fromPicker: true });
+    });
+
+    // 7) HEX input
+    el.colorHexInput.addEventListener('input', () => {
+      const norm = normalizeHex(el.colorHexInput.value);
+      if (norm) applyColorFilter(norm);
+    });
+    el.colorHexInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        const norm = normalizeHex(el.colorHexInput.value);
+        if (norm) {
+          el.colorHexInput.value = norm;
+          applyColorFilter(norm);
+        }
+      }
+    });
+
+    // 8) EyeDropper
+    el.colorEyedropperBtn.addEventListener('click', async () => {
+      if (typeof window.EyeDropper !== 'function') return;
+      try {
+        const dropper = new window.EyeDropper();
+        const result = await dropper.open();
+        if (result && result.sRGBHex) {
+          applyColorFilter(result.sRGBHex);
+        }
+      } catch {
+        // User cancelled eyedropper
+      }
+    });
+
+    // 9) Similarity / tolerance slider
+    el.colorSimilaritySlider.value = String(state.colorSimilarity);
+    el.colorSimilarityValue.textContent = `${state.colorSimilarity}%`;
+    el.colorSimilaritySlider.addEventListener('input', () => {
+      state.colorSimilarity = Math.max(50, Math.min(95, Number(el.colorSimilaritySlider.value) || 75));
+      el.colorSimilarityValue.textContent = `${state.colorSimilarity}%`;
+      writeLocalPref('meishu_color_sim', String(state.colorSimilarity));
+      syncColorFilterButtonUi();
+      if (state.colorFilterHex) {
+        onSearchOrFilterChanged();
+      }
+    });
+
+    // 10) Inspector Palette interactions (bar click -> filter similar; chip click -> copy HEX, dblclick -> filter similar)
+    el.metaPaletteBar.addEventListener('click', (e) => {
+      const seg = e.target.closest('[data-filter-hex]');
+      if (!seg) return;
+      const hex = seg.dataset.filterHex;
+      applyColorFilter(hex);
+      showToast(`已按主色 ${hex} 筛选相似素材`);
+    });
+
+    el.metaPaletteChips.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-copy-hex]');
+      if (!chip) return;
+      copyString(chip.dataset.copyHex, `色值 ${chip.dataset.copyHex}`);
+    });
+
+    el.metaPaletteChips.addEventListener('dblclick', (e) => {
+      const chip = e.target.closest('[data-copy-hex]');
+      if (!chip) return;
+      const hex = chip.dataset.copyHex;
+      applyColorFilter(hex);
+      showToast(`已按主色 ${hex} 筛选相似素材`);
+    });
+
+    syncColorFilterButtonUi();
+    renderColorSvCanvas();
+  }
+
   // ---------------- Toolbar & Controls Events ----------------
-  el.librarySelect.addEventListener('change', async () => {
-    const path = el.librarySelect.value;
-    if (!path) return;
+  async function applyActiveLibraries(nextActive) {
+    if (!nextActive || nextActive.length === 0) {
+      showToast('至少保留一个显示目录');
+      renderLibraryPopover();
+      return;
+    }
     try {
-      const res = await rpc('switchLibrary', { path });
+      const res = await rpc('setActiveLibraries', { paths: nextActive });
       clearSmartKeyCache();
       applySettings(res.settings);
-      applySnapshot(res.snapshot, false);
-      showToast(`已切换资产库：${path}`);
+      applySnapshot(res.snapshot, true);
+      if (nextActive.length > 1) {
+        showToast(`已共同显示 ${nextActive.length} 个目录（共 ${res.snapshot.totalImages} 张图）`);
+      } else {
+        showToast(`已切换显示目录：${nextActive[0]}`);
+      }
     } catch (err) {
-      showToast('切换失败：' + err.message);
+      showToast('更新显示目录失败：' + err.message);
+      renderLibraryPopover();
+    }
+  }
+
+  el.libraryPickerBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = el.libraryPopover.classList.contains('hidden');
+    el.libraryPopover.classList.toggle('hidden', !willOpen);
+    el.libraryPickerBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  });
+
+  el.libraryPopover.addEventListener('click', (e) => {
+    e.stopPropagation();
+  });
+
+  el.showAllLibrariesBtn.addEventListener('click', async () => {
+    const allLibs = state.settings?.libraries || [];
+    if (allLibs.length === 0) return;
+    await applyActiveLibraries([...allLibs]);
+  });
+
+  el.libraryPopoverList.addEventListener('change', async (e) => {
+    const cb = e.target.closest('input[data-lib-toggle]');
+    if (!cb) return;
+    const targetPath = cb.dataset.libToggle;
+    const active = getActiveLibrariesFromSettings(state.settings);
+    let nextActive;
+    if (cb.checked) {
+      nextActive = active.some((p) => p.toLowerCase() === targetPath.toLowerCase())
+        ? active
+        : [...active, targetPath];
+    } else {
+      nextActive = active.filter((p) => p.toLowerCase() !== targetPath.toLowerCase());
+    }
+    await applyActiveLibraries(nextActive);
+  });
+
+  el.libraryPopoverList.addEventListener('click', async (e) => {
+    const soloBtn = e.target.closest('[data-lib-solo]');
+    if (soloBtn) {
+      const targetPath = soloBtn.dataset.libSolo;
+      closeLibraryPopover();
+      await applyActiveLibraries([targetPath]);
+      return;
+    }
+
+    const removeBtn = e.target.closest('[data-lib-remove]');
+    if (removeBtn) {
+      const targetPath = removeBtn.dataset.libRemove;
+      try {
+        const res = await rpc('removeLibrary', { path: targetPath });
+        clearSmartKeyCache();
+        applySettings(res.settings);
+        applySnapshot(res.snapshot, false);
+        showToast('已从列表中移除该目录');
+      } catch (err) {
+        showToast(err.message);
+      }
+      return;
+    }
+
+    const infoEl = e.target.closest('[data-lib-toggle-target]');
+    if (infoEl) {
+      const targetPath = infoEl.dataset.libToggleTarget;
+      const row = infoEl.closest('.library-pop-row');
+      const cb = row?.querySelector('input[data-lib-toggle]');
+      if (cb) {
+        cb.checked = !cb.checked;
+        cb.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        await applyActiveLibraries([targetPath]);
+      }
     }
   });
 
@@ -2509,24 +3763,13 @@
       if (res.cancelled) return;
       clearSmartKeyCache();
       applySettings(res.settings);
-      applySnapshot(res.snapshot, false);
-      showToast(`已添加并切换到：${res.settings.activeLibraryPath}`);
+      applySnapshot(res.snapshot, true);
+      const activeCount = getActiveLibrariesFromSettings(res.settings).length;
+      showToast(activeCount > 1
+        ? `已添加并共同显示 ${activeCount} 个目录（共 ${res.snapshot.totalImages} 张图）`
+        : `已添加并切换到：${res.settings.activeLibraryPath}`);
     } catch (err) {
       showToast('添加目录失败：' + err.message);
-    }
-  });
-
-  el.removeLibraryBtn.addEventListener('click', async () => {
-    const path = el.librarySelect.value;
-    if (!path) return;
-    try {
-      const res = await rpc('removeLibrary', { path });
-      clearSmartKeyCache();
-      applySettings(res.settings);
-      applySnapshot(res.snapshot, false);
-      showToast('已从列表中移除该目录');
-    } catch (err) {
-      showToast(err.message);
     }
   });
 
@@ -2538,7 +3781,7 @@
   }
 
   function onSearchOrFilterChanged() {
-    const hasFilter = state.searchQuery.trim().length > 0 || state.filterType !== 'all';
+    const hasFilter = state.searchQuery.trim().length > 0 || state.filterType !== 'all' || !!state.colorFilterHex;
     syncSearchAffordances();
     if (hasFilter && state.viewMode !== 'gallery') {
       state.viewMode = 'gallery';
@@ -2729,6 +3972,8 @@
       if (state.lightboxOpen) closeLightbox();
       el.copyMenu.classList.add('hidden');
       el.contextMenu.classList.add('hidden');
+      closeLibraryPopover();
+      closeColorPopover();
       return;
     }
 
@@ -2775,11 +4020,12 @@
       if (state.viewMode === 'gallery') renderGallery(true);
       if (!state.previewCollapsed && state.selectedAssetId) applyPreviewTransform(false);
       if (state.lightboxOpen) applyPreviewTransform(true);
+      if (!el.colorPopover.classList.contains('hidden')) positionColorPopover();
     }, 60);
   });
 
   // ---------------- Borderless Custom Window Chrome (WebView2 only) ----------------
-  const TOPBAR_NO_DRAG_SELECTOR = 'button, input, select, a, label, [role="button"], .no-drag, #windowControls';
+  const TOPBAR_NO_DRAG_SELECTOR = 'button, input, select, a, label, [role="button"], .no-drag, .library-popover, #windowControls';
 
   function syncWindowMaximizedState(isMaximized) {
     state.isMaximized = Boolean(isMaximized);
@@ -2886,6 +4132,7 @@
   // ---------------- Boot ----------------
   async function boot() {
     initWindowChromeControls();
+    initColorFilterControls();
     applyLocalGalleryPrefs();
     syncSmartKeyControls();
     syncAnimPauseUi();
@@ -2894,6 +4141,10 @@
       const data = await rpc('getState', {});
       applySettings(data.settings);
       applySnapshot(data.snapshot, false);
+      if (data.colorIndexStatus) {
+        state.colorIndex = data.colorIndexStatus;
+        updateColorIndexProgressUi();
+      }
       selectProject('__root__', '', data.snapshot.hasRootDoc ? 'doc' : 'gallery');
     } catch (err) {
       el.docContent.innerHTML = `<div class="empty-state">初始化失败：${escapeHtml(err.message)}</div>`;

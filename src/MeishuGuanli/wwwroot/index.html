@@ -24,13 +24,22 @@
         <div class="topbar-divider" aria-hidden="true"></div>
 
         <div class="library-controls">
-          <select id="librarySelect" class="select-input library-select" title="切换资产库根目录"></select>
-          <button id="addLibraryBtn" type="button" class="btn btn-secondary" title="添加新的资产库根目录">
+          <div class="library-picker-wrap">
+            <button id="libraryPickerBtn" type="button" class="select-input library-picker-btn" title="选择或共同显示多个资产库根目录" aria-haspopup="true" aria-expanded="false">
+              <span id="libraryPickerLabel" class="library-picker-label">加载中...</span>
+              <svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>
+            </button>
+            <div id="libraryPopover" class="library-popover hidden" role="dialog" aria-label="资产目录管理">
+              <div class="library-popover-header">
+                <span>已挂载目录（勾选可共同显示）</span>
+                <button id="showAllLibrariesBtn" type="button" class="mini-btn">全部显示</button>
+              </div>
+              <div id="libraryPopoverList" class="library-popover-list"></div>
+            </div>
+          </div>
+          <button id="addLibraryBtn" type="button" class="btn btn-secondary" title="添加新的资产库根目录并共同显示">
             <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.25v9.5M3.25 8h9.5"/></svg>
             <span class="btn-label">添加目录</span>
-          </button>
-          <button id="removeLibraryBtn" type="button" class="btn btn-ghost btn-icon-only hidden" title="从列表中移除当前目录（不删除磁盘文件）" aria-label="移除当前目录">
-            <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75V4.5M5 4.5l.5 8.25a1 1 0 0 0 1 .75h3a1 1 0 0 0 1-.75L11 4.5"/></svg>
           </button>
         </div>
       </div>
@@ -124,19 +133,33 @@
 
         <!-- Row 2: Filter & Gallery Controls Strip -->
         <div class="filter-strip">
-          <div class="filter-pills" id="filterPills" role="group" aria-label="资产类型筛选">
-            <button type="button" class="pill active" data-filter="all">全部</button>
-            <button type="button" class="pill" data-filter="PNG">PNG</button>
-            <button type="button" class="pill" data-filter="GIF">GIF</button>
-            <button type="button" class="pill" data-filter="WEBP">WebP</button>
-            <button type="button" class="pill" data-filter="animated">仅动图</button>
-            <button type="button" class="pill" data-filter="JPG">JPG</button>
-            <button type="button" class="pill" data-filter="documented">已登记</button>
+          <div class="filter-left">
+            <div class="filter-pills" id="filterPills" role="group" aria-label="资产类型筛选">
+              <button type="button" class="pill active" data-filter="all">全部</button>
+              <button type="button" class="pill" data-filter="PNG">PNG</button>
+              <button type="button" class="pill" data-filter="GIF">GIF</button>
+              <button type="button" class="pill" data-filter="WEBP">WebP</button>
+              <button type="button" class="pill" data-filter="animated">仅动图</button>
+              <button type="button" class="pill" data-filter="JPG">JPG</button>
+              <button type="button" class="pill" data-filter="documented">已登记</button>
+            </div>
+
+            <div class="color-filter-wrap">
+              <button id="colorFilterBtn" type="button" class="pill color-filter-btn" title="按主色调筛选相似素材（对标 Eagle 颜色筛选）" aria-haspopup="true" aria-expanded="false">
+                <span id="colorFilterSwatch" class="color-filter-dot rainbow" aria-hidden="true"></span>
+                <span id="colorFilterLabel">颜色</span>
+                <span id="colorFilterTolBadge" class="color-filter-tol tabular hidden">75%</span>
+                <span id="colorFilterClearBtn" class="color-filter-clear hidden" role="button" tabindex="-1" title="清除颜色筛选" aria-label="清除颜色筛选">
+                  <svg class="ico" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </span>
+              </button>
+            </div>
           </div>
 
           <div id="galleryControls" class="gallery-controls hidden">
             <select id="sortSelect" class="select-input compact" title="排序方式">
               <option value="name">按名称</option>
+              <option value="color">按色彩匹配</option>
               <option value="mtime">按修改时间</option>
               <option value="pixels">按像素尺寸</option>
               <option value="size">按文件体积</option>
@@ -337,6 +360,14 @@
               <span id="metaDocDescText"></span>
             </div>
             <div id="metaDecodeError" class="meta-decode-error hidden"></div>
+            <div id="metaPaletteSection" class="meta-palette hidden">
+              <div class="meta-palette-header">
+                <span class="meta-palette-title">主色调</span>
+                <span class="meta-palette-hint">点色条筛同色 · 点色值复制</span>
+              </div>
+              <div id="metaPaletteBar" class="meta-palette-bar" role="group" aria-label="主色调比例条"></div>
+              <div id="metaPaletteChips" class="meta-palette-chips"></div>
+            </div>
             <dl class="meta-grid">
               <dt>真实尺寸</dt><dd id="metaDimensions" class="tabular">-</dd>
               <dt>格式 / 动图</dt><dd id="metaFormat" class="tabular">-</dd>
@@ -445,6 +476,60 @@
         <span id="lbFooterDesc"></span>
       </div>
       <div class="lb-footer-hints">滚轮缩放 · 拖拽平移 · 双击重置 · F 适应 · G 网格 · 按住 Ctrl 暂停 · ←/→ 切换</div>
+    </div>
+  </div>
+
+  <!-- Eagle-Style Color Filter Popover -->
+  <div id="colorPopover" class="color-popover hidden" role="dialog" aria-label="颜色筛选">
+    <div class="color-pop-header">
+      <div class="color-pop-title-group">
+        <span class="color-pop-title">颜色筛选</span>
+        <span id="colorPopMatchCount" class="color-pop-count tabular hidden"></span>
+      </div>
+      <button id="colorPopoverResetBtn" type="button" class="mini-btn" disabled>清除</button>
+    </div>
+
+    <div class="color-pop-section">
+      <div id="colorPresetGrid" class="color-preset-grid" role="group" aria-label="预设主色"></div>
+    </div>
+
+    <div class="color-pop-section color-picker-section">
+      <div class="color-sv-wrap">
+        <canvas id="colorSvCanvas" class="color-sv-canvas" width="232" height="118"></canvas>
+        <div id="colorSvCursor" class="color-sv-cursor" aria-hidden="true"></div>
+      </div>
+      <div class="color-hue-row">
+        <input id="colorHueSlider" class="color-hue-slider" type="range" min="0" max="360" value="0" aria-label="色相" />
+      </div>
+      <div class="color-hex-row">
+        <span id="colorPreviewChip" class="color-preview-chip" aria-hidden="true"></span>
+        <input id="colorHexInput" class="color-hex-input mono" type="text" maxlength="7" placeholder="#E53935" spellcheck="false" autocomplete="off" aria-label="HEX 色值" />
+        <button id="colorEyedropperBtn" type="button" class="mini-btn color-eyedropper-btn hidden" title="使用屏幕吸管取色" aria-label="屏幕吸管取色">
+          <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.8 2.4a1.9 1.9 0 0 1 2.7 2.7l-1.3 1.3.9.9-1.1 1.1-.9-.9-4.7 4.7a2.5 2.5 0 0 1-1.3.7l-2.3.5.5-2.3a2.5 2.5 0 0 1 .7-1.3l4.7-4.7-.9-.9 1.1-1.1.9.9 1.3-1.3z"/></svg>
+          <span>吸管</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="color-pop-section color-tol-section">
+      <div class="color-tol-header">
+        <span>相似度容差</span>
+        <span id="colorSimilarityValue" class="color-tol-value tabular">75%</span>
+      </div>
+      <input id="colorSimilaritySlider" class="color-tol-slider" type="range" min="50" max="95" step="1" value="75" aria-label="颜色相似度容差" />
+      <div class="color-tol-scale">
+        <span>宽松 50%</span>
+        <span>均衡</span>
+        <span>精准 95%</span>
+      </div>
+    </div>
+
+    <div id="colorIndexProgress" class="color-index-progress hidden">
+      <div class="color-index-progress-row">
+        <span id="colorIndexProgressText">正在建立色彩索引...</span>
+        <span id="colorIndexProgressPct" class="tabular">0%</span>
+      </div>
+      <div class="color-index-bar"><div id="colorIndexBarFill" class="color-index-bar-fill"></div></div>
     </div>
   </div>
 

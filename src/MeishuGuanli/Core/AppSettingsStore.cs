@@ -16,6 +16,7 @@ public sealed class AppSettingsStore
     public string SettingsFilePath { get; }
     public string WebView2UserDataFolder { get; }
     public string ThumbnailCacheDirectory { get; }
+    public string ColorCacheFilePath { get; }
     public bool IsPortableMode { get; }
 
     public AppSettingsStore(string? customDataDir = null)
@@ -46,6 +47,7 @@ public sealed class AppSettingsStore
         SettingsFilePath = Path.Combine(DataDirectory, "settings.json");
         WebView2UserDataFolder = Path.Combine(DataDirectory, "WebView2");
         ThumbnailCacheDirectory = Path.Combine(DataDirectory, "cache", "thumbs");
+        ColorCacheFilePath = Path.Combine(DataDirectory, "cache", "color-index-v1.json");
         Directory.CreateDirectory(WebView2UserDataFolder);
         Directory.CreateDirectory(ThumbnailCacheDirectory);
     }
@@ -104,6 +106,24 @@ public sealed class AppSettingsStore
 
         if (!s.Libraries.Contains(s.ActiveLibraryPath, StringComparer.OrdinalIgnoreCase))
             s.Libraries.Insert(0, s.ActiveLibraryPath);
+
+        s.ActiveLibraries ??= [];
+        s.ActiveLibraries = s.ActiveLibraries
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => p.Trim().TrimEnd('\\', '/'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var activeLib in s.ActiveLibraries)
+        {
+            if (!s.Libraries.Contains(activeLib, StringComparer.OrdinalIgnoreCase))
+                s.Libraries.Add(activeLib);
+        }
+
+        if (s.ActiveLibraries.Count == 0)
+            s.ActiveLibraries.Add(s.ActiveLibraryPath);
+        else
+            s.ActiveLibraryPath = s.ActiveLibraries[0];
 
         if (s.IgnoredDirectoryNames is null || s.IgnoredDirectoryNames.Count == 0)
         {

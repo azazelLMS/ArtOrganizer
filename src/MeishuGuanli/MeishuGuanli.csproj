@@ -10,7 +10,7 @@
     <ApplicationIcon>Assets\MeishuGuanli.ico</ApplicationIcon>
     <AssemblyName>MeishuGuanli</AssemblyName>
     <RootNamespace>MeishuGuanli</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>美术整理 ArtOrganizer</Product>
     <Description>像素风与游戏美术资产只读可视化管理工具</Description>
     <PublishSingleFile>true</PublishSingleFile>

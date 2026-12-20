@@ -6,6 +6,7 @@ public sealed class AppSettings
 {
     public List<string> Libraries { get; set; } = [@"D:\meishu max"];
     public string ActiveLibraryPath { get; set; } = @"D:\meishu max";
+    public List<string> ActiveLibraries { get; set; } = [];
     public bool ShowHiddenDirectories { get; set; } = false;
     public List<string> IgnoredDirectoryNames { get; set; } =
     [
@@ -41,6 +42,9 @@ public sealed class ImageHeaderInfo
 public sealed class AssetItem
 {
     public string Id { get; set; } = string.Empty;
+    public string LibraryRoot { get; set; } = string.Empty;
+    public string LibraryName { get; set; } = string.Empty;
+    public string ProjectKey { get; set; } = string.Empty;
     public string ProjectName { get; set; } = string.Empty;
     public string FileName { get; set; } = string.Empty;
     public string RelativePath { get; set; } = string.Empty; // relative to library root, '/' separated
@@ -63,6 +67,8 @@ public sealed class AssetItem
     public string DocDescription { get; set; } = string.Empty;
     public string DocDimensionsNote { get; set; } = string.Empty;
     public string? DecodeError { get; set; }
+    // Packed 0xRRGGBBWW swatches (WW = weight 1..100). null = not yet indexed; empty = indexed with no opaque pixels.
+    public uint[]? Palette { get; set; }
 }
 
 public sealed class FolderNode
@@ -77,6 +83,9 @@ public sealed class FolderNode
 
 public sealed class ProjectSummary
 {
+    public string Key { get; set; } = string.Empty;
+    public string LibraryRoot { get; set; } = string.Empty;
+    public string LibraryName { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string AbsolutePath { get; set; } = string.Empty;
     public string RootDescription { get; set; } = string.Empty;
@@ -89,6 +98,20 @@ public sealed class ProjectSummary
     public Dictionary<string, int> FormatCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<FolderNode> Subfolders { get; set; } = [];
     public bool IsHiddenOrIgnored { get; set; }
+}
+
+public sealed class LibraryRootSummary
+{
+    public string RootPath { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public bool Exists { get; set; }
+    public bool HasRootDoc { get; set; }
+    public string? RootDocPath { get; set; }
+    public int ImageCount { get; set; }
+    public int AnimatedCount { get; set; }
+    public int DocumentedCount { get; set; }
+    public int ProjectCount { get; set; }
+    public Dictionary<string, int> FormatCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class LibrarySnapshot
@@ -104,6 +127,7 @@ public sealed class LibrarySnapshot
     public int TotalAnimated { get; set; }
     public int TotalDocumented { get; set; }
     public Dictionary<string, int> FormatCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public List<LibraryRootSummary> Libraries { get; set; } = [];
     public List<ProjectSummary> Projects { get; set; } = [];
     public List<AssetItem> Assets { get; set; } = [];
 

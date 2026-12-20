@@ -5,9 +5,9 @@ namespace MeishuGuanli.Core;
 public sealed class FileWatcherService : IDisposable
 {
     private readonly object _gate = new();
-    private FileSystemWatcher? _watcher;
+    private readonly List<FileSystemWatcher> _watchers = [];
     private Timer? _debounceTimer;
-    private string _rootPath = string.Empty;
+    private List<string> _rootPaths = [];
     private bool _showHidden;
     private IReadOnlyCollection<string> _ignoredNames = [];
     private readonly int _debounceMs;
@@ -21,37 +21,49 @@ public sealed class FileWatcherService : IDisposable
 
     public void Watch(string rootPath, bool showHiddenDirectories, IReadOnlyCollection<string> ignoredNames)
     {
+        WatchMany([rootPath], showHiddenDirectories, ignoredNames);
+    }
+
+    public void WatchMany(IReadOnlyList<string> rootPaths, bool showHiddenDirectories, IReadOnlyCollection<string> ignoredNames)
+    {
         lock (_gate)
         {
             StopInternal();
-            _rootPath = rootPath;
+            _rootPaths = rootPaths
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => Path.GetFullPath(p).TrimEnd('\\', '/'))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             _showHidden = showHiddenDirectories;
             _ignoredNames = ignoredNames.ToArray();
 
-            if (string.IsNullOrWhiteSpace(rootPath) || !Directory.Exists(rootPath))
-                return;
-
-            try
+            foreach (var rootPath in _rootPaths)
             {
-                var watcher = new FileSystemWatcher(rootPath)
+                if (!Directory.Exists(rootPath))
+                    continue;
+
+                try
                 {
-                    IncludeSubdirectories = true,
-                    InternalBufferSize = 65536,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
-                };
+                    var watcher = new FileSystemWatcher(rootPath)
+                    {
+                        IncludeSubdirectories = true,
+                        InternalBufferSize = 65536,
+                        NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size
+                    };
 
-                watcher.Created += OnFsEvent;
-                watcher.Changed += OnFsEvent;
-                watcher.Deleted += OnFsEvent;
-                watcher.Renamed += OnRenamedEvent;
-                watcher.Error += OnErrorEvent;
-                watcher.EnableRaisingEvents = true;
+                    watcher.Created += OnFsEvent;
+                    watcher.Changed += OnFsEvent;
+                    watcher.Deleted += OnFsEvent;
+                    watcher.Renamed += OnRenamedEvent;
+                    watcher.Error += OnErrorEvent;
+                    watcher.EnableRaisingEvents = true;
 
-                _watcher = watcher;
-            }
-            catch
-            {
-                // Non-fatal; manual F5 refresh remains available
+                    _watchers.Add(watcher);
+                }
+                catch
+                {
+                    // Non-fatal; manual F5 refresh remains available
+                }
             }
         }
     }
@@ -72,20 +84,32 @@ public sealed class FileWatcherService : IDisposable
 
     private void OnErrorEvent(object sender, ErrorEventArgs e)
     {
-        // Buffer overflow or transient watcher error -> trigger full debounced refresh
         ScheduleNotify();
     }
 
     private bool IsIgnoredPath(string fullPath)
     {
-        if (_showHidden || string.IsNullOrEmpty(_rootPath))
+        if (_showHidden || _rootPaths.Count == 0)
             return false;
 
         try
         {
-            string rel = Path.GetRelativePath(_rootPath, fullPath);
+            string? matchingRoot = null;
+            foreach (var r in _rootPaths)
+            {
+                if (fullPath.StartsWith(r, StringComparison.OrdinalIgnoreCase) &&
+                    (fullPath.Length == r.Length || fullPath[r.Length] == Path.DirectorySeparatorChar || fullPath[r.Length] == Path.AltDirectorySeparatorChar))
+                {
+                    if (matchingRoot is null || r.Length > matchingRoot.Length)
+                        matchingRoot = r;
+                }
+            }
+
+            if (matchingRoot is null)
+                return false;
+
+            string rel = Path.GetRelativePath(matchingRoot, fullPath);
             string[] segments = rel.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries);
-            // Check directory segments (all except potentially last file name, or all if dir)
             for (int i = 0; i < segments.Length; i++)
             {
                 string seg = segments[i];
@@ -116,7 +140,7 @@ public sealed class FileWatcherService : IDisposable
                 string root;
                 lock (_gate)
                 {
-                    root = _rootPath;
+                    root = _rootPaths.Count > 0 ? _rootPaths[0] : string.Empty;
                 }
                 LibraryChanged?.Invoke(root);
             }, null, _debounceMs, Timeout.Infinite);
@@ -128,17 +152,24 @@ public sealed class FileWatcherService : IDisposable
         _debounceTimer?.Dispose();
         _debounceTimer = null;
 
-        if (_watcher is not null)
+        foreach (var watcher in _watchers)
         {
-            _watcher.EnableRaisingEvents = false;
-            _watcher.Created -= OnFsEvent;
-            _watcher.Changed -= OnFsEvent;
-            _watcher.Deleted -= OnFsEvent;
-            _watcher.Renamed -= OnRenamedEvent;
-            _watcher.Error -= OnErrorEvent;
-            _watcher.Dispose();
-            _watcher = null;
+            try
+            {
+                watcher.EnableRaisingEvents = false;
+                watcher.Created -= OnFsEvent;
+                watcher.Changed -= OnFsEvent;
+                watcher.Deleted -= OnFsEvent;
+                watcher.Renamed -= OnRenamedEvent;
+                watcher.Error -= OnErrorEvent;
+                watcher.Dispose();
+            }
+            catch
+            {
+                // Ignore disposal errors
+            }
         }
+        _watchers.Clear();
     }
 
     public void Dispose()

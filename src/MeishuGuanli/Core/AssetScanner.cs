@@ -77,41 +77,90 @@ public sealed partial class AssetScanner
 
     public LibrarySnapshot Scan(string rootPath, bool showHiddenDirectories, IReadOnlyCollection<string> ignoredDirectoryNames)
     {
+        return ScanMany([rootPath], showHiddenDirectories, ignoredDirectoryNames);
+    }
+
+    public LibrarySnapshot ScanMany(IReadOnlyList<string> rootPaths, bool showHiddenDirectories, IReadOnlyCollection<string> ignoredDirectoryNames)
+    {
         var sw = Stopwatch.StartNew();
         long version = Interlocked.Increment(ref _scanCounter);
-        string normalizedRoot = Path.GetFullPath(rootPath).TrimEnd('\\', '/');
+
+        var normalizedRoots = rootPaths
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p => Path.GetFullPath(p).TrimEnd('\\', '/'))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
         var snapshot = new LibrarySnapshot
         {
-            RootPath = normalizedRoot,
-            Exists = Directory.Exists(normalizedRoot),
+            RootPath = normalizedRoots.Count switch
+            {
+                0 => string.Empty,
+                1 => normalizedRoots[0],
+                _ => string.Join(" · ", normalizedRoots)
+            },
             ScanVersion = version,
             ShowHiddenDirectories = showHiddenDirectories
         };
 
-        if (!snapshot.Exists)
+        foreach (var normalizedRoot in normalizedRoots)
         {
-            snapshot.ScanElapsedMs = sw.ElapsedMilliseconds;
-            return snapshot;
+            ScanSingleRootIntoSnapshot(normalizedRoot, showHiddenDirectories, ignoredDirectoryNames, snapshot);
         }
+
+        snapshot.Exists = snapshot.Libraries.Any(l => l.Exists);
+        snapshot.HasRootDoc = snapshot.Libraries.Any(l => l.HasRootDoc);
+        snapshot.RootDocPath = snapshot.Libraries.FirstOrDefault(l => l.HasRootDoc)?.RootDocPath;
+        snapshot.ScanElapsedMs = sw.ElapsedMilliseconds;
+        return snapshot;
+    }
+
+    private static string GetLibraryDisplayName(string normalizedRoot)
+    {
+        string name = Path.GetFileName(normalizedRoot);
+        return string.IsNullOrEmpty(name) ? normalizedRoot : name;
+    }
+
+    private void ScanSingleRootIntoSnapshot(
+        string normalizedRoot,
+        bool showHiddenDirectories,
+        IReadOnlyCollection<string> ignoredDirectoryNames,
+        LibrarySnapshot snapshot)
+    {
+        string libraryName = GetLibraryDisplayName(normalizedRoot);
+        var libSummary = new LibraryRootSummary
+        {
+            RootPath = normalizedRoot,
+            Name = libraryName,
+            Exists = Directory.Exists(normalizedRoot)
+        };
+        snapshot.Libraries.Add(libSummary);
+
+        if (!libSummary.Exists)
+            return;
 
         // Locate root doc (prefer 图片说明.md, fallback 图片说明.txt)
         string rootDocMd = Path.Combine(normalizedRoot, "图片说明.md");
         string rootDocTxt = Path.Combine(normalizedRoot, "图片说明.txt");
         if (File.Exists(rootDocMd))
         {
-            snapshot.HasRootDoc = true;
-            snapshot.RootDocPath = rootDocMd;
+            libSummary.HasRootDoc = true;
+            libSummary.RootDocPath = rootDocMd;
         }
         else if (File.Exists(rootDocTxt))
         {
-            snapshot.HasRootDoc = true;
-            snapshot.RootDocPath = rootDocTxt;
+            libSummary.HasRootDoc = true;
+            libSummary.RootDocPath = rootDocTxt;
         }
 
-        if (snapshot.RootDocPath is not null)
+        Dictionary<string, string>? localRootDescriptions = null;
+        if (libSummary.RootDocPath is not null)
         {
-            snapshot.RootProjectDescriptions = ParseRootIndexDescriptions(snapshot.RootDocPath);
+            localRootDescriptions = ParseRootIndexDescriptions(libSummary.RootDocPath);
+            foreach (var kv in localRootDescriptions)
+            {
+                snapshot.RootProjectDescriptions.TryAdd(kv.Key, kv.Value);
+            }
         }
 
         // Index root-level files
@@ -120,12 +169,12 @@ public sealed partial class AssetScanner
             foreach (var filePath in Directory.EnumerateFiles(normalizedRoot))
             {
                 string fileName = Path.GetFileName(filePath);
-                snapshot.AllFilesByRelPath[fileName] = filePath;
+                snapshot.AllFilesByRelPath.TryAdd(fileName, filePath);
                 string ext = Path.GetExtension(filePath).ToLowerInvariant();
                 if (SupportedImageExtensions.Contains(ext))
                 {
-                    var asset = BuildAssetItem(normalizedRoot, "(根目录)", filePath, fileName, fileName, string.Empty);
-                    AddAssetToSnapshot(snapshot, asset);
+                    var asset = BuildAssetItem(normalizedRoot, libraryName, $"{normalizedRoot}|(根目录)", "(根目录)", filePath, fileName, fileName, string.Empty);
+                    AddAssetToSnapshot(snapshot, libSummary, asset);
                 }
             }
         }
@@ -153,12 +202,16 @@ public sealed partial class AssetScanner
             if (!showHiddenDirectories && isIgnored)
                 continue;
 
+            string projectKey = $"{normalizedRoot}|{projectName}";
             var project = new ProjectSummary
             {
+                Key = projectKey,
+                LibraryRoot = normalizedRoot,
+                LibraryName = libraryName,
                 Name = projectName,
                 AbsolutePath = projectDir,
                 IsHiddenOrIgnored = isIgnored,
-                RootDescription = snapshot.RootProjectDescriptions.TryGetValue(projectName, out var desc) ? desc : string.Empty
+                RootDescription = localRootDescriptions is not null && localRootDescriptions.TryGetValue(projectName, out var desc) ? desc : string.Empty
             };
 
             string docMd = Path.Combine(projectDir, "图片说明.md");
@@ -180,12 +233,15 @@ public sealed partial class AssetScanner
             var projectAssets = new List<AssetItem>();
             project.Subfolders = ScanDirectoryRecursive(
                 normalizedRoot,
+                libraryName,
+                projectKey,
                 projectDir,
                 projectName,
                 projectDir,
                 showHiddenDirectories,
                 ignoredDirectoryNames,
                 snapshot,
+                libSummary,
                 project,
                 projectAssets);
 
@@ -201,27 +257,28 @@ public sealed partial class AssetScanner
                         asset.DocDescription = meta.Description;
                         asset.DocDimensionsNote = meta.DimensionsNote;
                         project.DocumentedCount++;
+                        libSummary.DocumentedCount++;
                         snapshot.TotalDocumented++;
                     }
                 }
             }
 
             snapshot.Projects.Add(project);
+            libSummary.ProjectCount++;
         }
-
-        // Sort projects: documented projects with images first? Better: alphabetical, or keep clean alphabetical order
-        snapshot.ScanElapsedMs = sw.ElapsedMilliseconds;
-        return snapshot;
     }
 
     private List<FolderNode> ScanDirectoryRecursive(
         string libraryRoot,
+        string libraryName,
+        string projectKey,
         string projectRoot,
         string projectName,
         string currentDir,
         bool showHiddenDirectories,
         IReadOnlyCollection<string> ignoredDirectoryNames,
         LibrarySnapshot snapshot,
+        LibraryRootSummary libSummary,
         ProjectSummary project,
         List<AssetItem> projectAssets)
     {
@@ -246,15 +303,15 @@ public sealed partial class AssetScanner
         foreach (var filePath in files)
         {
             string relFromRoot = Path.GetRelativePath(libraryRoot, filePath).Replace('\\', '/');
-            snapshot.AllFilesByRelPath[relFromRoot] = filePath;
+            snapshot.AllFilesByRelPath.TryAdd(relFromRoot, filePath);
 
             string ext = Path.GetExtension(filePath).ToLowerInvariant();
             if (!SupportedImageExtensions.Contains(ext))
                 continue;
 
             string relFromProject = Path.GetRelativePath(projectRoot, filePath).Replace('\\', '/');
-            var asset = BuildAssetItem(libraryRoot, projectName, filePath, relFromRoot, relFromProject, currentSubRel);
-            AddAssetToSnapshot(snapshot, asset);
+            var asset = BuildAssetItem(libraryRoot, libraryName, projectKey, projectName, filePath, relFromRoot, relFromProject, currentSubRel);
+            AddAssetToSnapshot(snapshot, libSummary, asset);
             projectAssets.Add(asset);
 
             project.ImageCount++;
@@ -283,12 +340,15 @@ public sealed partial class AssetScanner
             int beforeCount = project.ImageCount;
             var grandChildren = ScanDirectoryRecursive(
                 libraryRoot,
+                libraryName,
+                projectKey,
                 projectRoot,
                 projectName,
                 subDir,
                 showHiddenDirectories,
                 ignoredDirectoryNames,
                 snapshot,
+                libSummary,
                 project,
                 projectAssets);
             int subTotal = project.ImageCount - beforeCount;
@@ -316,6 +376,8 @@ public sealed partial class AssetScanner
 
     private static AssetItem BuildAssetItem(
         string libraryRoot,
+        string libraryName,
+        string projectKey,
         string projectName,
         string filePath,
         string relFromRoot,
@@ -325,11 +387,14 @@ public sealed partial class AssetScanner
         var fi = new FileInfo(filePath);
         var header = ImageHeaderReader.ReadFromFile(filePath);
         string ext = fi.Extension.ToLowerInvariant();
-        string id = ComputeStableAssetId(relFromRoot);
+        string id = ComputeStableAssetId($"{libraryRoot}|{relFromRoot}");
 
         return new AssetItem
         {
             Id = id,
+            LibraryRoot = libraryRoot,
+            LibraryName = libraryName,
+            ProjectKey = projectKey,
             ProjectName = projectName,
             FileName = fi.Name,
             RelativePath = relFromRoot,
@@ -352,7 +417,7 @@ public sealed partial class AssetScanner
         };
     }
 
-    private static void AddAssetToSnapshot(LibrarySnapshot snapshot, AssetItem asset)
+    private static void AddAssetToSnapshot(LibrarySnapshot snapshot, LibraryRootSummary libSummary, AssetItem asset)
     {
         snapshot.Assets.Add(asset);
         snapshot.AssetsById[asset.Id] = asset;
@@ -360,5 +425,9 @@ public sealed partial class AssetScanner
         snapshot.TotalImages++;
         if (asset.IsAnimated) snapshot.TotalAnimated++;
         snapshot.FormatCounts[asset.Format] = snapshot.FormatCounts.GetValueOrDefault(asset.Format) + 1;
+
+        libSummary.ImageCount++;
+        if (asset.IsAnimated) libSummary.AnimatedCount++;
+        libSummary.FormatCounts[asset.Format] = libSummary.FormatCounts.GetValueOrDefault(asset.Format) + 1;
     }
 }

@@ -2,6 +2,7 @@
 bin/
 obj/
 dist/
+dist-standalone/
 out/
 publish/
 TestResults/

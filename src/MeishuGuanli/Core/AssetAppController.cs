@@ -19,6 +19,7 @@ public sealed class AssetAppController : IDisposable
 
     public AppSettingsStore SettingsStore { get; }
     public ThumbnailService Thumbnails { get; }
+    public ColorIndexService ColorIndex { get; }
     public AppSettings Settings { get; private set; }
     public LibrarySnapshot CurrentSnapshot { get; private set; }
 
@@ -27,15 +28,18 @@ public sealed class AssetAppController : IDisposable
     public Action<Action>? StaInvoker { get; set; }
 
     public event Action<LibrarySnapshot>? SnapshotUpdated;
+    public event Action<ColorIndexBatchUpdate>? ColorIndexUpdated;
 
     public AssetAppController(string? customDataDir = null)
     {
         SettingsStore = new AppSettingsStore(customDataDir);
         Thumbnails = new ThumbnailService(SettingsStore.ThumbnailCacheDirectory);
+        ColorIndex = new ColorIndexService(SettingsStore.ColorCacheFilePath);
         Settings = SettingsStore.Load();
         CurrentSnapshot = new LibrarySnapshot { RootPath = Settings.ActiveLibraryPath };
 
         _watcher.LibraryChanged += OnWatcherLibraryChanged;
+        ColorIndex.BatchUpdated += OnColorIndexBatchUpdated;
     }
 
     public LibrarySnapshot InitializeAndScan()
@@ -53,11 +57,14 @@ public sealed class AssetAppController : IDisposable
             s = Settings;
         }
 
-        var snapshot = _scanner.Scan(s.ActiveLibraryPath, s.ShowHiddenDirectories, s.IgnoredDirectoryNames);
+        var roots = s.ActiveLibraries.Count > 0 ? s.ActiveLibraries : [s.ActiveLibraryPath];
+        var snapshot = _scanner.ScanMany(roots, s.ShowHiddenDirectories, s.IgnoredDirectoryNames);
+        ColorIndex.HydrateSnapshot(snapshot);
         lock (_stateLock)
         {
             CurrentSnapshot = snapshot;
         }
+        ColorIndex.ScheduleIndexing(snapshot);
         return snapshot;
     }
 
@@ -68,7 +75,8 @@ public sealed class AssetAppController : IDisposable
         {
             s = Settings;
         }
-        _watcher.Watch(s.ActiveLibraryPath, s.ShowHiddenDirectories, s.IgnoredDirectoryNames);
+        var roots = s.ActiveLibraries.Count > 0 ? s.ActiveLibraries : [s.ActiveLibraryPath];
+        _watcher.WatchMany(roots, s.ShowHiddenDirectories, s.IgnoredDirectoryNames);
     }
 
     private void OnWatcherLibraryChanged(string watchedRoot)
@@ -77,6 +85,18 @@ public sealed class AssetAppController : IDisposable
         {
             var snap = ScanActiveLibrary();
             SnapshotUpdated?.Invoke(snap);
+        }
+        catch
+        {
+            // Non-fatal
+        }
+    }
+
+    private void OnColorIndexBatchUpdated(ColorIndexBatchUpdate update)
+    {
+        try
+        {
+            ColorIndexUpdated?.Invoke(update);
         }
         catch
         {
@@ -169,6 +189,7 @@ public sealed class AssetAppController : IDisposable
                     {
                         settings = Settings,
                         snapshot = CurrentSnapshot,
+                        colorIndexStatus = ColorIndex.GetStatus(),
                         dataDirectory = SettingsStore.DataDirectory,
                         isPortableMode = SettingsStore.IsPortableMode
                     };
@@ -190,7 +211,43 @@ public sealed class AssetAppController : IDisposable
                 {
                     if (!Settings.Libraries.Contains(normalized, StringComparer.OrdinalIgnoreCase))
                         Settings.Libraries.Add(normalized);
+                    Settings.ActiveLibraries = [normalized];
                     Settings.ActiveLibraryPath = normalized;
+                    SettingsStore.Save(Settings);
+                }
+                var snap = await Task.Run(ScanActiveLibrary).ConfigureAwait(false);
+                RestartWatcher();
+                return new { settings = Settings, snapshot = snap };
+            }
+
+            case "setActiveLibraries":
+            {
+                if (!args.TryGetProperty("paths", out var pathsEl) || pathsEl.ValueKind != JsonValueKind.Array)
+                    throw new ArgumentException("缺少参数：paths");
+
+                var nextActive = new List<string>();
+                foreach (var item in pathsEl.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String) continue;
+                    string? raw = item.GetString();
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    string norm = raw.Trim().TrimEnd('\\', '/');
+                    if (!nextActive.Contains(norm, StringComparer.OrdinalIgnoreCase))
+                        nextActive.Add(norm);
+                }
+
+                if (nextActive.Count == 0)
+                    throw new InvalidOperationException("至少选择一个显示目录");
+
+                lock (_stateLock)
+                {
+                    foreach (var p in nextActive)
+                    {
+                        if (!Settings.Libraries.Contains(p, StringComparer.OrdinalIgnoreCase))
+                            Settings.Libraries.Add(p);
+                    }
+                    Settings.ActiveLibraries = nextActive;
+                    Settings.ActiveLibraryPath = nextActive[0];
                     SettingsStore.Save(Settings);
                 }
                 var snap = await Task.Run(ScanActiveLibrary).ConfigureAwait(false);
@@ -216,7 +273,9 @@ public sealed class AssetAppController : IDisposable
                 {
                     if (!Settings.Libraries.Contains(normalized, StringComparer.OrdinalIgnoreCase))
                         Settings.Libraries.Add(normalized);
-                    Settings.ActiveLibraryPath = normalized;
+                    if (!Settings.ActiveLibraries.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                        Settings.ActiveLibraries.Add(normalized);
+                    Settings.ActiveLibraryPath = Settings.ActiveLibraries[0];
                     SettingsStore.Save(Settings);
                 }
                 var snap = await Task.Run(ScanActiveLibrary).ConfigureAwait(false);
@@ -232,8 +291,10 @@ public sealed class AssetAppController : IDisposable
                     if (Settings.Libraries.Count <= 1)
                         throw new InvalidOperationException("至少保留一个资产目录");
                     Settings.Libraries.RemoveAll(p => string.Equals(p, target, StringComparison.OrdinalIgnoreCase));
-                    if (string.Equals(Settings.ActiveLibraryPath, target, StringComparison.OrdinalIgnoreCase))
-                        Settings.ActiveLibraryPath = Settings.Libraries[0];
+                    Settings.ActiveLibraries.RemoveAll(p => string.Equals(p, target, StringComparison.OrdinalIgnoreCase));
+                    if (Settings.ActiveLibraries.Count == 0)
+                        Settings.ActiveLibraries.Add(Settings.Libraries[0]);
+                    Settings.ActiveLibraryPath = Settings.ActiveLibraries[0];
                     SettingsStore.Save(Settings);
                 }
                 var snap = await Task.Run(ScanActiveLibrary).ConfigureAwait(false);
@@ -313,6 +374,77 @@ public sealed class AssetAppController : IDisposable
                 return new { ok = true };
             }
 
+            case "prioritizeColorIndex":
+            {
+                string? projectKey = GetOptionalStringArg(args, "projectKey");
+                ColorIndex.PrioritizeProject(projectKey);
+                return new { ok = true };
+            }
+
+            case "getColorIndexStatus":
+            {
+                bool includePalettes = args.ValueKind == JsonValueKind.Object
+                    && args.TryGetProperty("includePalettes", out var incEl)
+                    && incEl.ValueKind == JsonValueKind.True;
+                var status = ColorIndex.GetStatus();
+                if (!includePalettes)
+                    return new { status };
+
+                var palettes = new Dictionary<string, uint[]>(StringComparer.Ordinal);
+                lock (_stateLock)
+                {
+                    foreach (var asset in CurrentSnapshot.Assets)
+                    {
+                        if (asset.Palette is not null)
+                            palettes[asset.Id] = asset.Palette;
+                    }
+                }
+                return new { status, palettes };
+            }
+
+            case "saveAssetPalettes":
+            {
+                if (args.ValueKind != JsonValueKind.Object ||
+                    !args.TryGetProperty("items", out var itemsEl) ||
+                    itemsEl.ValueKind != JsonValueKind.Array)
+                {
+                    throw new ArgumentException("缺少参数：items");
+                }
+
+                var parsed = new List<(string AssetId, uint[] Palette)>();
+                foreach (var entry in itemsEl.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object)
+                        continue;
+                    if (!entry.TryGetProperty("assetId", out var idEl) || idEl.ValueKind != JsonValueKind.String)
+                        continue;
+                    string assetId = idEl.GetString() ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(assetId))
+                        continue;
+
+                    var swatchList = new List<uint>(ColorPaletteExtractor.MaxSwatches);
+                    if (entry.TryGetProperty("palette", out var palEl) && palEl.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var numEl in palEl.EnumerateArray())
+                        {
+                            if (numEl.ValueKind == JsonValueKind.Number && numEl.TryGetUInt32(out uint packed))
+                                swatchList.Add(packed);
+                        }
+                    }
+
+                    parsed.Add((assetId, swatchList.ToArray()));
+                }
+
+                LibrarySnapshot snap;
+                lock (_stateLock)
+                {
+                    snap = CurrentSnapshot;
+                }
+
+                var status = ColorIndex.SaveExternalPalettes(snap, parsed);
+                return new { ok = true, status };
+            }
+
             default:
                 throw new InvalidOperationException($"未知 RPC 方法：{method}");
         }
@@ -328,16 +460,90 @@ public sealed class AssetAppController : IDisposable
 
         if (string.Equals(targetKey, "__root__", StringComparison.Ordinal))
         {
-            if (snap.HasRootDoc && snap.RootDocPath is not null)
-                return MarkdownService.RenderDocument(snap.RootDocPath, "__root__", isRootDoc: true, snap, projectName: null);
-            return new RenderedDocumentResult { TargetKey = "__root__", HasDoc = false };
+            if (snap.Libraries.Count <= 1)
+            {
+                if (snap.HasRootDoc && snap.RootDocPath is not null)
+                    return MarkdownService.RenderDocument(snap.RootDocPath, "__root__", isRootDoc: true, snap, projectName: null);
+                return new RenderedDocumentResult { TargetKey = "__root__", HasDoc = false };
+            }
+
+            // Combined multi-root view: render each root library's section separated cleanly
+            var documentedLibs = snap.Libraries.Where(l => l.HasRootDoc && l.RootDocPath is not null).ToList();
+            if (documentedLibs.Count == 0)
+                return new RenderedDocumentResult { TargetKey = "__root__", HasDoc = false };
+
+            var sb = new StringBuilder();
+            int resolved = 0, broken = 0, embedded = 0;
+            RenderedDocumentResult? firstDoc = null;
+
+            foreach (var lib in snap.Libraries)
+            {
+                string safeName = System.Net.WebUtility.HtmlEncode(lib.Name);
+                string safeRoot = System.Net.WebUtility.HtmlEncode(lib.RootPath);
+                string rootKey = System.Net.WebUtility.HtmlEncode($"__root__|{lib.RootPath}");
+
+                sb.AppendLine($"<section class=\"multi-root-doc-section\">");
+                sb.AppendLine($"<div class=\"multi-root-doc-header\">");
+                sb.AppendLine($"  <div class=\"multi-root-doc-title\"><strong>{safeName}</strong><span class=\"mono\">{safeRoot}</span></div>");
+                sb.AppendLine($"  <div class=\"multi-root-doc-actions\">");
+                sb.AppendLine($"    <span class=\"meta-pill tabular\">{lib.ImageCount} 张</span>");
+                if (lib.HasRootDoc && lib.RootDocPath is not null)
+                {
+                    string safeDocPath = System.Net.WebUtility.HtmlEncode(lib.RootDocPath);
+                    sb.AppendLine($"    <button type=\"button\" class=\"mini-btn\" data-action=\"locate-file\" data-abs-path=\"{safeDocPath}\">定位说明</button>");
+                }
+                sb.AppendLine($"    <button type=\"button\" class=\"mini-btn\" data-action=\"open-folder\" data-abs-path=\"{safeRoot}\">打开目录</button>");
+                sb.AppendLine($"  </div>");
+                sb.AppendLine($"</div>");
+
+                if (lib.HasRootDoc && lib.RootDocPath is not null)
+                {
+                    var doc = MarkdownService.RenderDocument(lib.RootDocPath, $"__root__|{lib.RootPath}", isRootDoc: true, snap, projectName: null);
+                    firstDoc ??= doc;
+                    resolved += doc.ResolvedLinkCount;
+                    broken += doc.BrokenLinkCount;
+                    embedded += doc.EmbeddedImageCount;
+                    sb.AppendLine(doc.Html);
+                }
+                else
+                {
+                    sb.AppendLine($"<p class=\"multi-root-nodoc\">该根目录暂无 图片说明.md（已自动扫描 {lib.ProjectCount} 个项目、{lib.ImageCount} 张图片）。</p>");
+                }
+
+                sb.AppendLine("</section>");
+            }
+
+            return new RenderedDocumentResult
+            {
+                TargetKey = "__root__",
+                HasDoc = true,
+                DocPath = null,
+                DocFileName = $"联合总索引 ({snap.Libraries.Count} 个目录)",
+                EncodingName = firstDoc?.EncodingName ?? "UTF-8",
+                Html = sb.ToString(),
+                ResolvedLinkCount = resolved,
+                BrokenLinkCount = broken,
+                EmbeddedImageCount = embedded
+            };
         }
 
-        var proj = snap.Projects.FirstOrDefault(p => string.Equals(p.Name, targetKey, StringComparison.OrdinalIgnoreCase));
+        const string rootPrefix = "__root__|";
+        if (targetKey.StartsWith(rootPrefix, StringComparison.Ordinal))
+        {
+            string rootPath = targetKey[rootPrefix.Length..];
+            var lib = snap.Libraries.FirstOrDefault(l => string.Equals(l.RootPath, rootPath, StringComparison.OrdinalIgnoreCase));
+            if (lib is null || !lib.HasRootDoc || lib.RootDocPath is null)
+                return new RenderedDocumentResult { TargetKey = targetKey, HasDoc = false };
+
+            return MarkdownService.RenderDocument(lib.RootDocPath, targetKey, isRootDoc: true, snap, projectName: null);
+        }
+
+        var proj = snap.Projects.FirstOrDefault(p => string.Equals(p.Key, targetKey, StringComparison.OrdinalIgnoreCase))
+                   ?? snap.Projects.FirstOrDefault(p => string.Equals(p.Name, targetKey, StringComparison.OrdinalIgnoreCase));
         if (proj is null || !proj.HasDoc || proj.DocPath is null)
             return new RenderedDocumentResult { TargetKey = targetKey, HasDoc = false };
 
-        return MarkdownService.RenderDocument(proj.DocPath, proj.Name, isRootDoc: false, snap, proj.Name);
+        return MarkdownService.RenderDocument(proj.DocPath, proj.Key, isRootDoc: false, snap, proj.Name);
     }
 
     private string ResolvePathArg(JsonElement args)
@@ -401,5 +607,7 @@ public sealed class AssetAppController : IDisposable
     {
         _watcher.LibraryChanged -= OnWatcherLibraryChanged;
         _watcher.Dispose();
+        ColorIndex.BatchUpdated -= OnColorIndexBatchUpdated;
+        ColorIndex.Dispose();
     }
 }
