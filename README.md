@@ -6,8 +6,6 @@
 
 ![ArtOrganizer 功能演示](./assets/demo-preview.gif)
 
-- 🎬 [下载/观看高清带字幕演示视频（MP4, 1.54 MB）](https://github.com/azazelLMS/ArtOrganizer/releases/download/v1.0.0/ArtOrganizer-v1.0.0-demo.mp4)
-
 ---
 
 ## 核心特性
