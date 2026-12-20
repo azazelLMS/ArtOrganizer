@@ -6,7 +6,7 @@
 
 ![ArtOrganizer 功能演示](./assets/demo-preview.gif)
 
-- ▶ [在线查看 1080p 高清演示视频（1920×1080 · 30fps · 46s · 含音效）](./assets/ArtOrganizer-demo-1080p.mp4)
+- ▶ [在线查看 1080p 高清演示视频（1920×1080 · 30fps · 46s · 含配音与音效）](./assets/ArtOrganizer-demo-1080p.mp4)
 
 ## 功能介绍
 
