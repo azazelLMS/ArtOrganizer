@@ -115,3 +115,13 @@ dotnet publish src/MeishuGuanli/MeishuGuanli.csproj `
 
 - **[使用教学.md](./使用教学.md)**：三栏界面详解、像素去底与查紫边技巧、全屏灯箱与高频工作流指南。
 - **[PLAN.md](./PLAN.md)**：架构设计说明、技术选型与功能规格。
+
+---
+
+## 支持作者
+
+如果 **ArtOrganizer（美术整理）** 帮到了你，欢迎请作者喝杯咖啡（微信扫一扫）：
+
+<p align="left">
+  <img src="./assets/sponsor-wechat.jpg" alt="微信赞赏" width="220" />
+</p>
