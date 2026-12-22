@@ -251,6 +251,8 @@
     statusBadge: $('statusBadge'),
     togglePreviewBtn: $('togglePreviewBtn'),
     sidebarStats: $('sidebarStats'),
+    allFilesBtn: $('allFilesBtn'),
+    allFilesCount: $('allFilesCount'),
     projectTree: $('projectTree'),
 
     currentViewTitle: $('currentViewTitle'),
@@ -669,6 +671,12 @@
   function renderProjectTree() {
     const snap = state.snapshot;
     if (!snap) return;
+    if (el.allFilesBtn) {
+      el.allFilesBtn.classList.toggle('active', state.selectedProject === '__root__');
+    }
+    if (el.allFilesCount) {
+      el.allFilesCount.textContent = String(snap.totalImages || 0);
+    }
     const frag = document.createDocumentFragment();
     const libs = snap.libraries && snap.libraries.length > 0
       ? snap.libraries
@@ -3900,6 +3908,12 @@
   el.clearSubfolderBtn.addEventListener('click', () => {
     selectProject(state.selectedProject, '', 'gallery');
   });
+
+  if (el.allFilesBtn) {
+    el.allFilesBtn.addEventListener('click', () => {
+      selectProject('__root__', '');
+    });
+  }
 
   el.sortSelect.addEventListener('change', () => {
     state.sortBy = el.sortSelect.value;
