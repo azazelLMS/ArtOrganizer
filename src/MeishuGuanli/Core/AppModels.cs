@@ -63,9 +63,6 @@ public sealed class AssetItem
     public long FileSize { get; set; }
     public long LastWriteTicks { get; set; }
     public string LastWriteIso { get; set; } = string.Empty;
-    public bool IsDocumented { get; set; }
-    public string DocDescription { get; set; } = string.Empty;
-    public string DocDimensionsNote { get; set; } = string.Empty;
     public string? DecodeError { get; set; }
     // Packed 0xRRGGBBWW swatches (WW = weight 1..100). null = not yet indexed; empty = indexed with no opaque pixels.
     public uint[]? Palette { get; set; }
@@ -88,13 +85,8 @@ public sealed class ProjectSummary
     public string LibraryName { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string AbsolutePath { get; set; } = string.Empty;
-    public string RootDescription { get; set; } = string.Empty;
-    public bool HasDoc { get; set; }
-    public string? DocPath { get; set; }
-    public string? DocFileName { get; set; }
     public int ImageCount { get; set; }
     public int AnimatedCount { get; set; }
-    public int DocumentedCount { get; set; }
     public Dictionary<string, int> FormatCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<FolderNode> Subfolders { get; set; } = [];
     public bool IsHiddenOrIgnored { get; set; }
@@ -105,11 +97,8 @@ public sealed class LibraryRootSummary
     public string RootPath { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public bool Exists { get; set; }
-    public bool HasRootDoc { get; set; }
-    public string? RootDocPath { get; set; }
     public int ImageCount { get; set; }
     public int AnimatedCount { get; set; }
-    public int DocumentedCount { get; set; }
     public int ProjectCount { get; set; }
     public Dictionary<string, int> FormatCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
@@ -121,11 +110,8 @@ public sealed class LibrarySnapshot
     public long ScanVersion { get; set; }
     public long ScanElapsedMs { get; set; }
     public bool ShowHiddenDirectories { get; set; }
-    public bool HasRootDoc { get; set; }
-    public string? RootDocPath { get; set; }
     public int TotalImages { get; set; }
     public int TotalAnimated { get; set; }
-    public int TotalDocumented { get; set; }
     public Dictionary<string, int> FormatCounts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<LibraryRootSummary> Libraries { get; set; } = [];
     public List<ProjectSummary> Projects { get; set; } = [];
@@ -139,26 +125,4 @@ public sealed class LibrarySnapshot
 
     [JsonIgnore]
     public Dictionary<string, string> AllFilesByRelPath { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-
-    [JsonIgnore]
-    public Dictionary<string, string> RootProjectDescriptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
-}
-
-public sealed class RenderedDocumentResult
-{
-    public string TargetKey { get; set; } = string.Empty; // "__root__" or projectName
-    public bool HasDoc { get; set; }
-    public string? DocPath { get; set; }
-    public string? DocFileName { get; set; }
-    public string EncodingName { get; set; } = "UTF-8";
-    public string Html { get; set; } = string.Empty;
-    public int ResolvedLinkCount { get; set; }
-    public int BrokenLinkCount { get; set; }
-    public int EmbeddedImageCount { get; set; }
-}
-
-public sealed class DocAssetMetadata
-{
-    public string Description { get; set; } = string.Empty;
-    public string DimensionsNote { get; set; } = string.Empty;
 }

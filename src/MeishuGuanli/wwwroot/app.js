@@ -21,7 +21,8 @@
     play: '<svg class="ico" width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 3.2a.75.75 0 0 1 1.13-.65l7.4 4.8a.75.75 0 0 1 0 1.3l-7.4 4.8A.75.75 0 0 1 4.5 12.8V3.2z"/></svg>',
     winMaximize: '<svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" /></svg>',
     winRestore: '<svg class="win-ico" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7" /><path d="M2.5 2.5V0.5H9.5V7.5H7.5" /></svg>',
-    trash: '<svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75V4.5M5 4.5l.5 8.25a1 1 0 0 0 1 .75h3a1 1 0 0 0 1-.75L11 4.5"/></svg>'
+    trash: '<svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6 4.5V3.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 .75.75V4.5M5 4.5l.5 8.25a1 1 0 0 0 1 .75h3a1 1 0 0 0 1-.75L11 4.5"/></svg>',
+    related: '<svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="5.5" r="2.5"/><path d="M2.5 13c0-2.1 1.8-3.5 4-3.5s4 1.4 4 3.5"/><circle cx="11.75" cy="6.25" r="1.75"/><path d="M10.8 10.2c1.6.2 2.9 1.2 2.9 2.8"/></svg>'
   };
 
   // ---------------- RPC Bridge (WebView2 postMessage OR Fallback HTTP) ----------------
@@ -38,6 +39,10 @@
       }
       if (msg && msg.event === 'colorIndexUpdated') {
         handleColorIndexBatchUpdate(msg);
+        return;
+      }
+      if (msg && msg.event === 'visualIndexUpdated') {
+        handleVisualIndexStatusUpdate(msg);
         return;
       }
       if (msg && msg.event === 'windowStateChanged') {
@@ -118,15 +123,23 @@
 
     selectedProject: '__root__', // '__root__' | '__root__|<rootPath>' | projectKey
     selectedSubfolder: '',       // '' or subfolder relPath
-    viewMode: 'doc',             // 'doc' | 'gallery'
+    viewMode: 'gallery',
     searchQuery: '',
-    filterType: 'all',           // 'all'|'PNG'|'GIF'|'WEBP'|'animated'|'JPG'|'documented'
+    filterType: 'all',           // 'all'|'PNG'|'GIF'|'WEBP'|'animated'|'JPG'
     colorFilterHex: null,        // null or '#RRGGBB'
     colorSimilarity: Math.max(50, Math.min(95, Number(readLocalPref('meishu_color_sim', '75')) || 75)),
     colorPickerHsv: { h: 2, s: 0.77, v: 0.9 },
     sortBeforeColorFilter: null,
     colorScores: new Map(),      // assetId -> { score, matchPct, bestHex }
     colorIndex: { indexed: 0, total: 0, isIndexing: false, scanVersion: 0 },
+    relatedSourceId: null,
+    relatedMode: 'balanced',     // 'balanced' | 'visual' | 'recolor' | 'strict'
+    relatedScope: 'all',         // 'all' | 'project' | 'external'
+    relatedThreshold: 46,
+    relatedScores: new Map(),    // assetId -> { score, matchPct, tags }
+    relatedLoading: false,
+    sortBeforeRelated: null,
+    visualIndex: { indexed: 0, total: 0, isIndexing: false, scanVersion: 0 },
     sortBy: 'name',
     groupByFolder: false,
     cardDensity: DENSITY_PRESETS[readLocalPref('meishu_density', 'standard')] ? readLocalPref('meishu_density', 'standard') : 'standard',
@@ -190,7 +203,7 @@
     searchInput: $('searchInput'),
     searchKbdHint: $('searchKbdHint'),
     clearSearchBtn: $('clearSearchBtn'),
-    filterPills: $('filterPills'),
+    filterSelect: $('filterSelect'),
     colorFilterBtn: $('colorFilterBtn'),
     colorFilterSwatch: $('colorFilterSwatch'),
     colorFilterLabel: $('colorFilterLabel'),
@@ -212,6 +225,26 @@
     colorIndexProgressText: $('colorIndexProgressText'),
     colorIndexProgressPct: $('colorIndexProgressPct'),
     colorIndexBarFill: $('colorIndexBarFill'),
+    relatedFilterWrap: $('relatedFilterWrap'),
+    relatedFilterBtn: $('relatedFilterBtn'),
+    relatedFilterThumb: $('relatedFilterThumb'),
+    relatedFilterLabel: $('relatedFilterLabel'),
+    relatedFilterCountBadge: $('relatedFilterCountBadge'),
+    relatedFilterClearBtn: $('relatedFilterClearBtn'),
+    relatedPopover: $('relatedPopover'),
+    relatedPopMatchCount: $('relatedPopMatchCount'),
+    relatedPopoverResetBtn: $('relatedPopoverResetBtn'),
+    relatedSourceThumb: $('relatedSourceThumb'),
+    relatedSourceName: $('relatedSourceName'),
+    relatedSourceProject: $('relatedSourceProject'),
+    relatedModeGrid: $('relatedModeGrid'),
+    relatedScopeRow: $('relatedScopeRow'),
+    relatedThresholdSlider: $('relatedThresholdSlider'),
+    relatedThresholdValue: $('relatedThresholdValue'),
+    visualIndexProgress: $('visualIndexProgress'),
+    visualIndexProgressText: $('visualIndexProgressText'),
+    visualIndexProgressPct: $('visualIndexProgressPct'),
+    visualIndexBarFill: $('visualIndexBarFill'),
     showHiddenLabel: $('showHiddenLabel'),
     showHiddenToggle: $('showHiddenToggle'),
     refreshBtn: $('refreshBtn'),
@@ -226,16 +259,10 @@
     subfolderBreadcrumb: $('subfolderBreadcrumb'),
     subfolderBreadcrumbText: $('subfolderBreadcrumbText'),
     clearSubfolderBtn: $('clearSubfolderBtn'),
-    viewModeSwitch: $('viewModeSwitch'),
-    galleryControls: $('galleryControls'),
     sortSelect: $('sortSelect'),
-    groupByFolderToggle: $('groupByFolderToggle'),
-    densitySwitch: $('densitySwitch'),
-    galleryBgSwatches: $('galleryBgSwatches'),
-
-    docView: $('docView'),
-    docSummaryBar: $('docSummaryBar'),
-    docContent: $('docContent'),
+    groupSelect: $('groupSelect'),
+    densitySelect: $('densitySelect'),
+    galleryBgSelect: $('galleryBgSelect'),
 
     galleryView: $('galleryView'),
     gallerySummaryBanner: $('gallerySummaryBanner'),
@@ -272,6 +299,7 @@
     pixelGridOverlay: $('pixelGridOverlay'),
 
     actLocateBtn: $('actLocateBtn'),
+    actFindRelatedBtn: $('actFindRelatedBtn'),
     actOpenFolderBtn: $('actOpenFolderBtn'),
     actOpenDefaultBtn: $('actOpenDefaultBtn'),
     actCopyPathBtn: $('actCopyPathBtn'),
@@ -281,8 +309,6 @@
     copyMenu: $('copyMenu'),
 
     metaFileName: $('metaFileName'),
-    metaDocDesc: $('metaDocDesc'),
-    metaDocDescText: $('metaDocDescText'),
     metaDecodeError: $('metaDecodeError'),
     metaPaletteSection: $('metaPaletteSection'),
     metaPaletteBar: $('metaPaletteBar'),
@@ -309,6 +335,7 @@
     lbPauseAnimBtn: $('lbPauseAnimBtn'),
     lbResetAnimBtn: $('lbResetAnimBtn'),
     lbZoomReadout: $('lbZoomReadout'),
+    lbFindRelatedBtn: $('lbFindRelatedBtn'),
     lbLocateBtn: $('lbLocateBtn'),
     lbCloseBtn: $('lbCloseBtn'),
     lbStage: $('lbStage'),
@@ -318,12 +345,6 @@
     lbFooter: $('lbFooter'),
     lbSmartKeyStatusBadge: $('lbSmartKeyStatusBadge'),
     lbAnimPausedBadge: $('lbAnimPausedBadge'),
-    lbFooterDescWrap: $('lbFooterDescWrap'),
-    lbFooterDesc: $('lbFooterDesc'),
-
-    hoverPreview: $('hoverPreview'),
-    hoverPreviewImg: $('hoverPreviewImg'),
-    hoverPreviewCaption: $('hoverPreviewCaption'),
     contextMenu: $('contextMenu'),
     toast: $('toast')
   };
@@ -437,12 +458,11 @@
     el.galleryView.style.setProperty('--card-gap', `${m.gap}px`);
     el.galleryView.dataset.gbg = state.galleryBg;
 
-    for (const btn of el.densitySwitch.querySelectorAll('.seg-btn')) {
-      btn.classList.toggle('active', btn.dataset.density === state.cardDensity);
-    }
-    for (const btn of el.galleryBgSwatches.querySelectorAll('.swatch-btn')) {
-      btn.classList.toggle('active', btn.dataset.gbg === state.galleryBg);
-    }
+    if (el.filterSelect) el.filterSelect.value = state.filterType;
+    if (el.sortSelect) el.sortSelect.value = state.sortBy;
+    if (el.groupSelect) el.groupSelect.value = state.groupByFolder ? 'folder' : 'flat';
+    if (el.densitySelect) el.densitySelect.value = state.cardDensity;
+    if (el.galleryBgSelect) el.galleryBgSelect.value = state.galleryBg;
   }
 
   // ---------------- Collapsible Preview Panel ----------------
@@ -511,19 +531,15 @@
     }
 
     if (!preserveSelection || !selectionValid) {
-      state.selectedProject = '__root__';
+      const firstProj = (snapshot.projects || [])[0];
+      state.selectedProject = firstProj ? (firstProj.key || firstProj.name) : '__root__';
       state.selectedSubfolder = '';
     }
 
     renderProjectTree();
     rebuildFilteredAssets();
     updateCenterHeader();
-
-    if (state.viewMode === 'doc') {
-      loadAndRenderDocument(true);
-    } else {
-      renderGallery(true);
-    }
+    renderGallery(true);
 
     if (state.selectedAssetId && state.assetsById.has(state.selectedAssetId)) {
       const updatedAsset = state.assetsById.get(state.selectedAssetId);
@@ -643,10 +659,8 @@
   }
 
   function handleLibraryPushUpdate(snapshot) {
-    const scrollTopDoc = el.docView.scrollTop;
     const scrollTopGallery = el.galleryScrollContainer.scrollTop;
     applySnapshot(snapshot, true);
-    el.docView.scrollTop = scrollTopDoc;
     el.galleryScrollContainer.scrollTop = scrollTopGallery;
     showToast(`已自动增量刷新（${snapshot.totalImages} 张图）`);
   }
@@ -658,32 +672,8 @@
     const frag = document.createDocumentFragment();
     const libs = snap.libraries && snap.libraries.length > 0
       ? snap.libraries
-      : [{ rootPath: snap.rootPath, name: getFolderBaseName(snap.rootPath), hasRootDoc: snap.hasRootDoc, imageCount: snap.totalImages }];
+      : [{ rootPath: snap.rootPath, name: getFolderBaseName(snap.rootPath), imageCount: snap.totalImages }];
     const multiLib = libs.length > 1;
-
-    // Top overview node (__root__)
-    const rootNode = document.createElement('div');
-    rootNode.className = 'tree-node';
-    const rootRow = document.createElement('div');
-    rootRow.className = 'tree-row' + (state.selectedProject === '__root__' ? ' active' : '');
-    const rootTitle = multiLib ? '全部目录总览' : '根目录总览';
-    const rootDesc = multiLib ? `${libs.length} 个根目录共同显示` : snap.rootPath;
-    const rootTag = snap.hasRootDoc ? `<span class="tree-micro doc">${multiLib ? '联合' : '总索引'}</span>` : '';
-    rootRow.innerHTML = `
-      <span class="tree-caret-slot root-icon">${ICONS.layers}</span>
-      <div class="tree-main">
-        <div class="tree-top">
-          <span class="tree-name">${rootTitle}</span>
-          ${rootTag}
-          <span class="tree-count">${snap.totalImages}</span>
-        </div>
-        <div class="tree-desc" title="${escapeHtml(snap.rootPath)}">${escapeHtml(rootDesc)}</div>
-      </div>
-    `;
-    rootRow.addEventListener('click', () => selectProject('__root__', ''));
-    rootRow.addEventListener('contextmenu', (e) => openContextMenu(e, { project: '__root__', subfolder: '', absPath: libs[0]?.rootPath || snap.rootPath }));
-    rootNode.appendChild(rootRow);
-    frag.appendChild(rootNode);
 
     const projects = snap.projects || [];
 
@@ -700,7 +690,6 @@
         divRow.innerHTML = `
           ${ICONS.folder}
           <span class="library-divider-title">${escapeHtml(lib.name)}</span>
-          ${lib.hasRootDoc ? '<span class="tree-micro doc">总索引</span>' : ''}
           <span class="tree-count">${lib.imageCount}</span>
         `;
         divRow.addEventListener('click', () => selectProject(libKey, ''));
@@ -749,9 +738,7 @@
         main.className = 'tree-main';
         const badgeHtml = proj.isHiddenOrIgnored
           ? '<span class="tree-micro hidden-tag">隐藏</span>'
-          : proj.hasDoc
-            ? '<span class="tree-micro doc">说明</span>'
-            : '<span class="tree-micro auto">索引</span>';
+          : '';
 
         main.innerHTML = `
           <div class="tree-top">
@@ -759,7 +746,6 @@
             ${badgeHtml}
             <span class="tree-count">${proj.imageCount}</span>
           </div>
-          ${proj.rootDescription ? `<div class="tree-desc" title="${escapeHtml(proj.rootDescription)}">${escapeHtml(proj.rootDescription)}</div>` : ''}
         `;
 
         row.appendChild(caret);
@@ -810,27 +796,15 @@
     }
   }
 
-  function selectProject(projectKey, subfolder = '', forcedMode = null) {
+  function selectProject(projectKey, subfolder = '') {
     const resolvedProj = resolveProject(projectKey);
     const normalizedKey = resolvedProj ? (resolvedProj.key || resolvedProj.name) : projectKey;
 
     state.selectedProject = normalizedKey;
     state.selectedSubfolder = subfolder;
+    state.viewMode = 'gallery';
     if (!isRootScope(normalizedKey) && subfolder) {
       state.expandedProjects.add(normalizedKey);
-    }
-
-    if (forcedMode) {
-      state.viewMode = forcedMode;
-    } else if (subfolder || state.searchQuery.trim() || state.filterType !== 'all' || state.colorFilterHex) {
-      state.viewMode = 'gallery';
-    } else if (normalizedKey === '__root__') {
-      state.viewMode = state.snapshot?.hasRootDoc ? 'doc' : 'gallery';
-    } else if (isRootScope(normalizedKey)) {
-      const lib = getLibrarySummary(getRootScopePath(normalizedKey));
-      state.viewMode = lib && lib.hasRootDoc ? 'doc' : 'gallery';
-    } else {
-      state.viewMode = resolvedProj && resolvedProj.hasDoc ? 'doc' : 'gallery';
     }
 
     syncViewModeUi();
@@ -839,12 +813,8 @@
     updateCenterHeader();
     updateNavigationCounters();
 
-    if (state.viewMode === 'doc') {
-      loadAndRenderDocument(false);
-    } else {
-      el.galleryScrollContainer.scrollTop = 0;
-      renderGallery(true);
-    }
+    el.galleryScrollContainer.scrollTop = 0;
+    renderGallery(true);
 
     if (state.colorIndex.isIndexing) {
       rpc('prioritizeColorIndex', { projectKey: normalizedKey }).catch(() => {});
@@ -852,14 +822,7 @@
   }
 
   function syncViewModeUi() {
-    for (const btn of el.viewModeSwitch.querySelectorAll('.seg-btn')) {
-      const active = btn.dataset.mode === state.viewMode;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-selected', active ? 'true' : 'false');
-    }
-    el.docView.classList.toggle('hidden', state.viewMode !== 'doc');
-    el.galleryView.classList.toggle('hidden', state.viewMode !== 'gallery');
-    el.galleryControls.classList.toggle('hidden', state.viewMode !== 'gallery');
+    el.galleryView.classList.remove('hidden');
   }
 
   function updateCenterHeader() {
@@ -868,7 +831,9 @@
     const multiLib = (snap.libraries?.length || 0) > 1;
 
     if (state.selectedProject === '__root__') {
-      el.currentViewTitle.textContent = multiLib ? `全部目录总览 (${snap.libraries.length})` : '根目录总览';
+      el.currentViewTitle.textContent = state.relatedSourceId
+        ? '相关角色（跨目录）'
+        : (multiLib ? `全部图片 (${snap.libraries.length})` : '全部图片');
       el.currentViewSubtitle.textContent = snap.rootPath;
       const fmtText = formatCountsSummary(snap.formatCounts);
       el.currentViewMeta.textContent = `${state.filteredAssets.length} / ${snap.totalImages} 张${fmtText ? ' · ' + fmtText : ''}`;
@@ -884,7 +849,7 @@
       const proj = resolveProject(state.selectedProject);
       el.currentViewTitle.textContent = proj ? proj.name : state.selectedProject;
       const prefix = multiLib && proj?.libraryName ? `[${proj.libraryName}] ` : '';
-      el.currentViewSubtitle.textContent = prefix + (proj?.rootDescription || proj?.absolutePath || '');
+      el.currentViewSubtitle.textContent = prefix + (proj?.absolutePath || '');
       const fmtText = proj ? formatCountsSummary(proj.formatCounts) : '';
       el.currentViewMeta.textContent = proj
         ? `${state.filteredAssets.length} / ${proj.imageCount} 张${fmtText ? ' · ' + fmtText : ''}`
@@ -938,19 +903,20 @@
       }
       if (filter === 'animated') {
         if (!a.isAnimated) return false;
-      } else if (filter === 'documented') {
-        if (!a.isDocumented) return false;
       } else if (filter !== 'all') {
         if (a.format !== filter) return false;
       }
       if (q) {
-        const hay = `${a.fileName}\n${a.relativePath}\n${a.projectName}\n${a.libraryName || ''}\n${a.docDescription}`.toLowerCase();
+        const hay = `${a.fileName}\n${a.relativePath}\n${a.projectName}\n${a.libraryName || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       if (colorCtx) {
         const match = evaluateAssetColorMatch(a, colorCtx);
         if (!match) return false;
         state.colorScores.set(a.id, match);
+      }
+      if (state.relatedSourceId) {
+        if (!state.relatedScores.has(a.id)) return false;
       }
       return true;
     });
@@ -963,6 +929,12 @@
         if (folderCmp !== 0) return folderCmp;
       }
       switch (state.sortBy) {
+        case 'related': {
+          const ra = state.relatedScores.get(a.id)?.score || 0;
+          const rb = state.relatedScores.get(b.id)?.score || 0;
+          if (Math.abs(rb - ra) > 1e-6) return rb - ra;
+          return a.relativePath.localeCompare(b.relativePath, 'zh-CN', { numeric: true });
+        }
         case 'color': {
           const sa = state.colorScores.get(a.id)?.score || 0;
           const sb = state.colorScores.get(b.id)?.score || 0;
@@ -984,228 +956,7 @@
 
     state.filteredAssets = list;
     updateColorMatchCountBadge();
-  }
-
-  // ---------------- Document View & SVG Enhancement ----------------
-  function stripLeadingSymbol(node, regex) {
-    const first = node.firstChild;
-    if (first && first.nodeType === Node.TEXT_NODE) {
-      const replaced = first.nodeValue.replace(regex, '');
-      if (replaced !== first.nodeValue) {
-        first.nodeValue = replaced;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function stripTrailingSymbol(node, regex) {
-    const last = node.lastChild;
-    if (last && last.nodeType === Node.TEXT_NODE) {
-      const replaced = last.nodeValue.replace(regex, '');
-      if (replaced !== last.nodeValue) {
-        last.nodeValue = replaced;
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function enhanceRenderedMarkdownDom(root) {
-    // 1) Replace raw emojis inside interactive chips with crisp inline SVGs
-    for (const btn of root.querySelectorAll('.md-chip .chip-main')) {
-      const chip = btn.closest('.md-chip');
-      let iconSvg = ICONS.file;
-      if (stripLeadingSymbol(btn, /^\s*📁\s*/) || chip?.classList.contains('dir-chip')) {
-        iconSvg = ICONS.folder;
-      } else if (stripLeadingSymbol(btn, /^\s*🖼\s*/) || chip?.classList.contains('img-chip')) {
-        iconSvg = ICONS.image;
-      } else {
-        stripLeadingSymbol(btn, /^\s*📄\s*/);
-      }
-      const hadAnim = stripTrailingSymbol(btn, /\s*🎞\s*$/);
-      btn.insertAdjacentHTML('afterbegin', iconSvg);
-      if (hadAnim) {
-        btn.insertAdjacentHTML('beforeend', `<span class="chip-anim-ico" title="动图">${ICONS.film}</span>`);
-      }
-    }
-
-    // 2) Replace locate / external symbols inside chip-locate buttons
-    for (const btn of root.querySelectorAll('.md-chip .chip-locate')) {
-      const txt = (btn.textContent || '').trim();
-      if (txt === '⌖' || btn.dataset.action === 'locate-file') {
-        btn.innerHTML = ICONS.locate;
-      } else if (txt === '↗' || btn.dataset.action === 'open-folder' || btn.dataset.action === 'open-default') {
-        btn.innerHTML = ICONS.external;
-      }
-    }
-
-    // 3) Enhance embedded image card overlay buttons
-    for (const btn of root.querySelectorAll('.md-img-btn')) {
-      if (btn.dataset.action === 'preview-asset') {
-        btn.insertAdjacentHTML('afterbegin', ICONS.expand);
-      } else if (btn.dataset.action === 'locate-file') {
-        btn.insertAdjacentHTML('afterbegin', ICONS.locate);
-      }
-    }
-
-    // 4) Enhance external links (replace trailing ↗)
-    for (const a of root.querySelectorAll('a.md-ext-link')) {
-      if (stripTrailingSymbol(a, /\s*↗\s*$/)) {
-        a.insertAdjacentHTML('beforeend', ICONS.external);
-      }
-    }
-
-    // 5) Enhance broken badges & chips
-    for (const badge of root.querySelectorAll('.md-broken-badge')) {
-      badge.insertAdjacentHTML('afterbegin', ICONS.broken);
-    }
-    for (const brokenChip of root.querySelectorAll('.md-chip.broken-chip')) {
-      brokenChip.insertAdjacentHTML('afterbegin', ICONS.broken);
-    }
-  }
-
-  async function loadAndRenderDocument(forceReload = false) {
-    const snap = state.snapshot;
-    if (!snap) return;
-
-    const targetKey = state.selectedProject;
-    if (!forceReload && state.docCacheKey === targetKey && state.docCacheVersion === snap.scanVersion) {
-      return;
-    }
-
-    el.docContent.innerHTML = '<div class="empty-state">正在加载文档...</div>';
-    el.docSummaryBar.classList.add('hidden');
-
-    try {
-      const res = await rpc('getDocument', { targetKey });
-      state.docCacheKey = targetKey;
-      state.docCacheVersion = snap.scanVersion;
-
-      if (!res.hasDoc) {
-        const proj = resolveProject(targetKey);
-        const lib = isRootScope(targetKey) ? getLibrarySummary(getRootScopePath(targetKey)) : null;
-        const imgCount = proj ? proj.imageCount : (lib ? lib.imageCount : (snap.totalImages || 0));
-        const openAbsPath = proj ? proj.absolutePath : (lib ? lib.rootPath : '');
-        el.docContent.innerHTML = `
-          <div class="nodoc-box">
-            <h2>该目录暂无 图片说明.md</h2>
-            <p>
-              已自动完成只读扫描并补全元信息（共 ${imgCount} 张图片）。为保持对资产目录的严格只读，软件不会自动生成文档。
-            </p>
-            <div class="nodoc-actions">
-              <button type="button" class="btn btn-primary" id="switchToGalleryBtn">打开网格画廊浏览</button>
-              ${openAbsPath ? `<button type="button" class="btn btn-secondary" data-action="open-folder" data-abs-path="${escapeHtml(openAbsPath)}">${ICONS.folder}<span>在资源管理器中打开目录</span></button>` : ''}
-            </div>
-          </div>
-        `;
-        const switchBtn = document.getElementById('switchToGalleryBtn');
-        if (switchBtn) {
-          switchBtn.addEventListener('click', () => {
-            state.viewMode = 'gallery';
-            syncViewModeUi();
-            renderGallery(true);
-          });
-        }
-        return;
-      }
-
-      el.docSummaryBar.classList.remove('hidden');
-      const hasSingleDocFile = !!res.docPath;
-      el.docSummaryBar.innerHTML = `
-        <div class="doc-summary-left">
-          <span class="meta-pill">${ICONS.doc}<span>${escapeHtml(res.docFileName)}</span></span>
-          <span class="meta-pill">编码 ${escapeHtml(res.encodingName)}</span>
-          <span class="meta-pill tabular">内嵌图 ${res.embeddedImageCount}</span>
-          <span class="meta-pill tabular">可定位链接 ${res.resolvedLinkCount}</span>
-          ${res.brokenLinkCount > 0 ? `<span class="meta-pill amber tabular">${ICONS.broken}<span>历史断链 ${res.brokenLinkCount}</span></span>` : ''}
-        </div>
-        ${hasSingleDocFile ? `
-        <div class="doc-summary-right">
-          <button type="button" class="mini-btn" data-action="locate-file" data-abs-path="${escapeHtml(res.docPath)}">${ICONS.locate}<span>定位文档文件</span></button>
-          <button type="button" class="mini-btn" data-action="open-default" data-abs-path="${escapeHtml(res.docPath)}">${ICONS.external}<span>外部打开</span></button>
-        </div>` : ''}
-      `;
-
-      el.docContent.innerHTML = res.html;
-      enhanceRenderedMarkdownDom(el.docContent);
-    } catch (err) {
-      el.docContent.innerHTML = `<div class="empty-state">加载文档失败：${escapeHtml(err.message)}</div>`;
-    }
-  }
-
-  // Event delegation for Document View + Summary Bar
-  function handleDocActionClick(e) {
-    const target = e.target.closest('[data-action]');
-    if (!target) return;
-    e.preventDefault();
-    const action = target.dataset.action;
-
-    if (action === 'preview-asset') {
-      const id = target.dataset.assetId;
-      if (id) selectAsset(id);
-    } else if (action === 'locate-file') {
-      const path = target.dataset.absPath;
-      if (path) locatePath(path);
-    } else if (action === 'open-folder') {
-      const path = target.dataset.absPath;
-      if (path) rpc('openFolder', { path }).then((r) => showToast(r.message)).catch((err) => showToast(err.message));
-    } else if (action === 'open-default') {
-      const path = target.dataset.absPath;
-      if (path) rpc('openDefault', { path }).then((r) => showToast(r.message)).catch((err) => showToast(err.message));
-    } else if (action === 'open-external') {
-      const url = target.dataset.url;
-      if (url) rpc('openExternal', { url }).then((r) => showToast(r.message)).catch((err) => showToast(err.message));
-    } else if (action === 'open-folder-view') {
-      const proj = target.dataset.projectKey || target.dataset.project;
-      const sub = target.dataset.subfolder || '';
-      if (proj) selectProject(proj, sub, 'gallery');
-    }
-  }
-
-  el.docView.addEventListener('click', handleDocActionClick);
-  el.docView.addEventListener('dblclick', (e) => {
-    const target = e.target.closest('[data-action="preview-asset"]');
-    if (target && target.dataset.assetId) {
-      selectAsset(target.dataset.assetId);
-      openLightbox();
-    }
-  });
-
-  // Hover thumbnail preview for document image chips
-  el.docView.addEventListener('mouseover', (e) => {
-    const btn = e.target.closest('[data-hover-asset]');
-    if (!btn) return;
-    const asset = state.assetsById.get(btn.dataset.hoverAsset);
-    if (!asset) return;
-    el.hoverPreviewImg.src = assetThumbUrl(asset);
-    el.hoverPreviewCaption.textContent = `${asset.fileName} (${asset.width}×${asset.height})`;
-    el.hoverPreview.classList.remove('hidden');
-    positionHoverTooltip(e.clientX, e.clientY);
-  });
-
-  el.docView.addEventListener('mousemove', (e) => {
-    if (!el.hoverPreview.classList.contains('hidden')) {
-      positionHoverTooltip(e.clientX, e.clientY);
-    }
-  });
-
-  el.docView.addEventListener('mouseout', (e) => {
-    if (e.target.closest('[data-hover-asset]')) {
-      el.hoverPreview.classList.add('hidden');
-    }
-  });
-
-  function positionHoverTooltip(cx, cy) {
-    const pad = 16;
-    const w = el.hoverPreview.offsetWidth || 224;
-    const h = el.hoverPreview.offsetHeight || 184;
-    let left = cx + pad;
-    let top = cy + pad;
-    if (left + w > window.innerWidth - 10) left = cx - w - pad;
-    if (top + h > window.innerHeight - 10) top = cy - h - pad;
-    el.hoverPreview.style.left = Math.max(8, left) + 'px';
-    el.hoverPreview.style.top = Math.max(8, top) + 'px';
+    updateRelatedMatchCountBadge();
   }
 
   // ---------------- Virtual Scrolling Gallery ----------------
@@ -1214,15 +965,12 @@
 
   function renderGallerySummaryBanner() {
     const proj = resolveProject(state.selectedProject);
-    if (!proj || (!proj.subfolders?.length && proj.hasDoc)) {
+    if (!proj || !proj.subfolders?.length) {
       el.gallerySummaryBanner.classList.add('hidden');
       return;
     }
 
     const parts = [];
-    if (!proj.hasDoc) {
-      parts.push('<span class="meta-pill">自动索引目录</span>');
-    }
     if (proj.subfolders && proj.subfolders.length > 0) {
       parts.push(`<button type="button" class="quick-folder-chip ${!state.selectedSubfolder ? 'active' : ''}" data-sub="">全部 (${proj.imageCount})</button>`);
       for (const sf of proj.subfolders) {
@@ -1329,7 +1077,7 @@
       endIdx++;
     }
 
-    const rangeKey = `${startIdx}:${endIdx}:${state.selectedAssetId || ''}:${state.snapshot?.scanVersion || 0}:${state.cardDensity}:${state.colorFilterHex || ''}:${state.colorSimilarity}:${state.colorIndex.indexed}`;
+    const rangeKey = `${startIdx}:${endIdx}:${state.selectedAssetId || ''}:${state.snapshot?.scanVersion || 0}:${state.cardDensity}:${state.colorFilterHex || ''}:${state.colorSimilarity}:${state.colorIndex.indexed}:${state.relatedSourceId || ''}:${state.relatedScores.size}:${state.relatedMode}:${state.relatedThreshold}`;
     if (rangeKey === lastRenderedRange) return;
     lastRenderedRange = rangeKey;
 
@@ -1386,8 +1134,9 @@
         const colorBadge = colorMatch
           ? `<span class="card-badge color-match tabular" title="色彩相似度 ${colorMatch.matchPct}%"><span class="card-badge-dot" style="background:${colorMatch.bestHex}"></span>${colorMatch.matchPct}%</span>`
           : '';
-        const docDot = asset.isDocumented
-          ? '<span class="card-doc-dot" title="已在图片说明中登记"></span>'
+        const relatedMatch = state.relatedSourceId ? state.relatedScores.get(asset.id) : null;
+        const relatedBadge = relatedMatch
+          ? `<span class="card-badge related-match tabular" title="角色相关度 ${relatedMatch.matchPct}% · ${(relatedMatch.tags || []).join(' / ')}">${relatedMatch.matchPct}%</span>${(relatedMatch.tags && relatedMatch.tags[0]) ? `<span class="card-badge related-tag">${escapeHtml(relatedMatch.tags[0])}</span>` : ''}`
           : '';
 
         const dimText = asset.width > 0 ? `${asset.width}×${asset.height}` : '-';
@@ -1400,8 +1149,11 @@
         card.innerHTML = `
           <div class="card-thumb-box">
             <img src="${assetThumbUrl(asset)}" alt="${escapeHtml(asset.fileName)}" class="${imgClass}"${imgStyle} loading="lazy" decoding="async" />
-            <div class="card-badges">${colorBadge}${animBadge}${docDot}</div>
-            <button type="button" class="card-locate-btn" data-locate-id="${escapeHtml(asset.id)}" title="在资源管理器中定位高亮" aria-label="定位文件">${ICONS.locate}</button>
+            <div class="card-badges">${relatedBadge}${colorBadge}${animBadge}</div>
+            <div class="card-quick-actions">
+              <button type="button" class="card-related-btn" data-related-id="${escapeHtml(asset.id)}" title="一键查找相关角色图片" aria-label="查找相关角色">${ICONS.related}</button>
+              <button type="button" class="card-locate-btn" data-locate-id="${escapeHtml(asset.id)}" title="在资源管理器中定位高亮" aria-label="定位文件">${ICONS.locate}</button>
+            </div>
           </div>
           <div class="card-info">
             <div class="card-name" title="${escapeHtml(asset.relativePath)}">${escapeHtml(asset.fileName)}</div>
@@ -1440,6 +1192,13 @@
   el.galleryScrollContainer.addEventListener('scroll', () => renderGallery(false), { passive: true });
 
   el.galleryVirtualLayer.addEventListener('click', (e) => {
+    const relBtn = e.target.closest('[data-related-id]');
+    if (relBtn) {
+      e.stopPropagation();
+      const id = relBtn.dataset.relatedId;
+      if (id) findRelatedCharacters(id);
+      return;
+    }
     const locBtn = e.target.closest('[data-locate-id]');
     if (locBtn) {
       e.stopPropagation();
@@ -2223,13 +1982,6 @@
   function renderPreviewMetadata(asset) {
     el.metaFileName.textContent = asset.fileName;
 
-    if (asset.docDescription) {
-      el.metaDocDescText.textContent = asset.docDescription;
-      el.metaDocDesc.classList.remove('hidden');
-    } else {
-      el.metaDocDesc.classList.add('hidden');
-    }
-
     if (asset.decodeError) {
       el.metaDecodeError.textContent = `解析警告：${asset.decodeError}`;
       el.metaDecodeError.classList.remove('hidden');
@@ -2586,13 +2338,6 @@
     el.lbMeta.textContent = `${asset.width}×${asset.height} · ${asset.format}${asset.isAnimated ? ` · ${asset.frameCount}帧` : ''}`;
     el.lbResetAnimBtn.classList.toggle('hidden', !asset.isAnimated);
 
-    if (asset.docDescription) {
-      el.lbFooterDesc.textContent = asset.docDescription;
-      el.lbFooterDescWrap.classList.remove('hidden');
-    } else {
-      el.lbFooterDescWrap.classList.add('hidden');
-    }
-
     el.lightbox.classList.remove('hidden');
     updateNavigationCounters();
     syncZoomButtons(el.lbZoomButtons, 'fit');
@@ -2652,6 +2397,20 @@
     const asset = state.selectedAssetId ? state.assetsById.get(state.selectedAssetId) : null;
     if (asset) locatePath(asset.absolutePath);
   });
+  if (el.lbFindRelatedBtn) {
+    el.lbFindRelatedBtn.addEventListener('click', () => {
+      if (!state.selectedAssetId) return;
+      const targetId = state.selectedAssetId;
+      closeLightbox();
+      findRelatedCharacters(targetId);
+    });
+  }
+  if (el.actFindRelatedBtn) {
+    el.actFindRelatedBtn.addEventListener('click', () => {
+      if (!state.selectedAssetId) return;
+      findRelatedCharacters(state.selectedAssetId);
+    });
+  }
 
   // ---------------- File Actions & Clipboard ----------------
   function locatePath(path) {
@@ -2750,10 +2509,6 @@
       rpc('openFolder', { path: t.absPath }).then((r) => showToast(r.message));
     } else if (btn.dataset.ctx === 'copy-path') {
       copyString(t.absPath, '目录路径');
-    } else if (btn.dataset.ctx === 'open-doc') {
-      selectProject(t.project, '', 'doc');
-    } else if (btn.dataset.ctx === 'open-gallery') {
-      selectProject(t.project, t.subfolder || '', 'gallery');
     }
   });
 
@@ -2767,6 +2522,12 @@
     el.colorFilterBtn.setAttribute('aria-expanded', 'false');
   }
 
+  function closeRelatedPopover() {
+    if (!el.relatedPopover) return;
+    el.relatedPopover.classList.add('hidden');
+    el.relatedFilterBtn?.setAttribute('aria-expanded', 'false');
+  }
+
   document.addEventListener('click', (e) => {
     el.copyMenu.classList.add('hidden');
     el.contextMenu.classList.add('hidden');
@@ -2775,6 +2536,9 @@
     }
     if (!e.target.closest('.color-filter-wrap') && !e.target.closest('#colorPopover')) {
       closeColorPopover();
+    }
+    if (!e.target.closest('.related-filter-wrap') && !e.target.closest('#relatedPopover')) {
+      closeRelatedPopover();
     }
   });
 
@@ -3215,6 +2979,7 @@
 
   function openColorPopover() {
     closeLibraryPopover();
+    closeRelatedPopover();
     el.colorPopover.classList.remove('hidden');
     el.colorFilterBtn.setAttribute('aria-expanded', 'true');
     if (state.colorFilterHex) {
@@ -3507,6 +3272,298 @@
       };
       img.onerror = () => resolve([]);
       img.src = assetRawUrl(asset);
+    });
+  }
+
+  // ---------------- Related Character Search Engine UI ----------------
+  const RELATED_MODE_DEFAULTS = {
+    balanced: 46,
+    visual: 52,
+    recolor: 48,
+    strict: 68
+  };
+
+  let relatedReqSeq = 0;
+  let visualPollTimer = null;
+  let relatedRefreshTimer = null;
+
+  function updateVisualIndexProgressUi() {
+    if (!el.visualIndexProgress) return;
+    const { indexed, total, isIndexing } = state.visualIndex;
+    if (!total || !isIndexing || indexed >= total) {
+      el.visualIndexProgress.classList.add('hidden');
+      return;
+    }
+    const pct = Math.min(99, Math.round((indexed / total) * 100));
+    el.visualIndexProgress.classList.remove('hidden');
+    el.visualIndexProgressText.textContent = `视觉轮廓索引 ${indexed} / ${total}`;
+    el.visualIndexProgressPct.textContent = `${pct}%`;
+    el.visualIndexBarFill.style.width = `${pct}%`;
+  }
+
+  function updateRelatedMatchCountBadge() {
+    if (!el.relatedFilterCountBadge) return;
+    if (!state.relatedSourceId) {
+      el.relatedPopMatchCount?.classList.add('hidden');
+      return;
+    }
+    const count = state.filteredAssets.length;
+    el.relatedFilterCountBadge.textContent = state.relatedLoading ? '...' : String(count);
+    if (el.relatedPopMatchCount) {
+      el.relatedPopMatchCount.textContent = state.relatedLoading ? '检索中...' : `命中 ${count} 张`;
+      el.relatedPopMatchCount.classList.remove('hidden');
+    }
+  }
+
+  function syncRelatedFilterUi() {
+    if (!el.relatedFilterWrap) return;
+    const active = !!state.relatedSourceId;
+    el.relatedFilterWrap.classList.toggle('hidden', !active);
+    if (!active) {
+      closeRelatedPopover();
+      return;
+    }
+
+    const src = state.assetsById.get(state.relatedSourceId);
+    if (src) {
+      const thumbUrl = assetThumbUrl(src);
+      el.relatedFilterThumb.src = thumbUrl;
+      el.relatedSourceThumb.src = thumbUrl;
+      el.relatedFilterLabel.textContent = '相关角色';
+      el.relatedSourceName.textContent = src.fileName;
+      el.relatedSourceName.title = src.relativePath;
+      el.relatedSourceProject.textContent = `${src.projectName}${src.subfolder ? ' / ' + src.subfolder : ''}`;
+    }
+
+    for (const btn of el.relatedModeGrid.querySelectorAll('.related-opt-btn')) {
+      btn.classList.toggle('active', btn.dataset.rmode === state.relatedMode);
+    }
+    for (const btn of el.relatedScopeRow.querySelectorAll('.related-opt-btn')) {
+      btn.classList.toggle('active', btn.dataset.rscope === state.relatedScope);
+    }
+    el.relatedThresholdSlider.value = String(state.relatedThreshold);
+    el.relatedThresholdValue.textContent = `${state.relatedThreshold}%`;
+    updateRelatedMatchCountBadge();
+    updateVisualIndexProgressUi();
+  }
+
+  function positionRelatedPopover() {
+    if (!el.relatedPopover || !el.relatedFilterBtn) return;
+    const btnRect = el.relatedFilterBtn.getBoundingClientRect();
+    const popW = 276;
+    const popH = el.relatedPopover.offsetHeight || 310;
+    let left = btnRect.left;
+    let top = btnRect.bottom + 6;
+    if (left + popW > window.innerWidth - 10) left = Math.max(10, window.innerWidth - popW - 10);
+    if (top + popH > window.innerHeight - 10) top = Math.max(10, btnRect.top - popH - 6);
+    el.relatedPopover.style.left = `${Math.round(left)}px`;
+    el.relatedPopover.style.top = `${Math.round(top)}px`;
+  }
+
+  function openRelatedPopover() {
+    if (!state.relatedSourceId) return;
+    closeLibraryPopover();
+    closeColorPopover();
+    el.relatedPopover.classList.remove('hidden');
+    el.relatedFilterBtn.setAttribute('aria-expanded', 'true');
+    syncRelatedFilterUi();
+    positionRelatedPopover();
+  }
+
+  function handleVisualIndexStatusUpdate(msg) {
+    if (!msg || !state.snapshot) return;
+    if (msg.scanVersion && state.snapshot.scanVersion && msg.scanVersion !== state.snapshot.scanVersion) {
+      return;
+    }
+    const prevIndexed = state.visualIndex.indexed;
+    state.visualIndex = {
+      indexed: typeof msg.indexed === 'number' ? msg.indexed : state.visualIndex.indexed,
+      total: typeof msg.total === 'number' ? msg.total : state.visualIndex.total,
+      isIndexing: Boolean(msg.isIndexing),
+      scanVersion: msg.scanVersion || state.visualIndex.scanVersion
+    };
+    updateVisualIndexProgressUi();
+
+    // Incrementally re-run active related search as visual indexing finishes more items
+    if (state.relatedSourceId && (state.visualIndex.indexed > prevIndexed || !state.visualIndex.isIndexing)) {
+      clearTimeout(relatedRefreshTimer);
+      relatedRefreshTimer = setTimeout(() => {
+        if (state.relatedSourceId) executeRelatedSearch({ silent: true, switchScope: false });
+      }, state.visualIndex.isIndexing ? 650 : 80);
+    }
+  }
+
+  function startFallbackVisualPolling() {
+    clearTimeout(visualPollTimer);
+    if (isWebView2 || !state.visualIndex.isIndexing || !state.relatedSourceId) return;
+    visualPollTimer = setTimeout(async () => {
+      try {
+        const res = await rpc('getVisualIndexStatus');
+        if (res && res.status) {
+          handleVisualIndexStatusUpdate(res.status);
+        }
+      } catch {
+        // Ignore transient poll errors
+      }
+      if (state.visualIndex.isIndexing && state.relatedSourceId) {
+        startFallbackVisualPolling();
+      }
+    }, 900);
+  }
+
+  async function executeRelatedSearch({ silent = false, switchScope = false } = {}) {
+    if (!state.relatedSourceId) return;
+    const seq = ++relatedReqSeq;
+    if (!silent) {
+      state.relatedLoading = true;
+      updateRelatedMatchCountBadge();
+    }
+
+    try {
+      const res = await rpc('findRelatedCharacters', {
+        assetId: state.relatedSourceId,
+        mode: state.relatedMode,
+        scope: state.relatedScope,
+        threshold: state.relatedThreshold,
+        limit: 400
+      });
+      if (seq !== relatedReqSeq) return;
+
+      state.relatedScores.clear();
+      const matches = Array.isArray(res?.matches) ? res.matches : [];
+      for (const m of matches) {
+        state.relatedScores.set(m.assetId, {
+          score: m.score,
+          matchPct: m.matchPct,
+          tags: m.tags || []
+        });
+      }
+
+      state.visualIndex = {
+        indexed: typeof res?.visualIndexed === 'number' ? res.visualIndexed : state.visualIndex.indexed,
+        total: typeof res?.visualTotal === 'number' ? res.visualTotal : state.visualIndex.total,
+        isIndexing: Boolean(res?.isVisualIndexing),
+        scanVersion: state.snapshot?.scanVersion || state.visualIndex.scanVersion
+      };
+
+      state.relatedLoading = false;
+      syncRelatedFilterUi();
+
+      if (switchScope && state.relatedScope !== 'project' && state.selectedProject !== '__root__') {
+        state.selectedProject = '__root__';
+        state.selectedSubfolder = '';
+        renderProjectTree();
+      }
+      if (switchScope && state.viewMode !== 'gallery') {
+        state.viewMode = 'gallery';
+        syncViewModeUi();
+      }
+
+      onSearchOrFilterChanged();
+
+      if (!silent) {
+        const src = state.assetsById.get(state.relatedSourceId);
+        const suffix = state.visualIndex.isIndexing ? '（视觉索引仍在补全中）' : '';
+        showToast(`找到 ${matches.length} 张与「${src?.fileName || ''}」相关的素材${suffix}`);
+      }
+      if (!isWebView2 && state.visualIndex.isIndexing) {
+        startFallbackVisualPolling();
+      }
+    } catch (err) {
+      if (seq !== relatedReqSeq) return;
+      state.relatedLoading = false;
+      updateRelatedMatchCountBadge();
+      if (!silent) showToast('查找相关角色失败：' + err.message);
+    }
+  }
+
+  function findRelatedCharacters(assetId) {
+    const asset = state.assetsById.get(assetId);
+    if (!asset) return;
+
+    const wasActive = !!state.relatedSourceId;
+    state.relatedSourceId = assetId;
+    state.selectedAssetId = assetId;
+
+    if (!wasActive) {
+      state.sortBeforeRelated = state.sortBy;
+      state.sortBy = 'related';
+      el.sortSelect.value = 'related';
+      state.relatedMode = 'balanced';
+      state.relatedScope = 'all';
+      state.relatedThreshold = RELATED_MODE_DEFAULTS.balanced;
+    }
+
+    syncRelatedFilterUi();
+    executeRelatedSearch({ silent: false, switchScope: true });
+  }
+
+  function clearRelatedFilter() {
+    if (!state.relatedSourceId) return;
+    relatedReqSeq++;
+    clearTimeout(visualPollTimer);
+    clearTimeout(relatedRefreshTimer);
+    state.relatedSourceId = null;
+    state.relatedLoading = false;
+    state.relatedScores.clear();
+
+    if (state.sortBy === 'related') {
+      const restore = state.sortBeforeRelated || 'name';
+      state.sortBy = restore;
+      el.sortSelect.value = restore;
+    }
+    state.sortBeforeRelated = null;
+
+    syncRelatedFilterUi();
+    onSearchOrFilterChanged();
+  }
+
+  function initRelatedCharacterControls() {
+    if (!el.relatedFilterBtn || !el.relatedPopover) return;
+
+    el.relatedFilterBtn.addEventListener('click', (e) => {
+      if (e.target.closest('#relatedFilterClearBtn')) {
+        e.stopPropagation();
+        clearRelatedFilter();
+        return;
+      }
+      e.stopPropagation();
+      if (el.relatedPopover.classList.contains('hidden')) openRelatedPopover();
+      else closeRelatedPopover();
+    });
+
+    el.relatedPopover.addEventListener('click', (e) => e.stopPropagation());
+
+    el.relatedPopoverResetBtn.addEventListener('click', () => {
+      clearRelatedFilter();
+    });
+
+    el.relatedModeGrid.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rmode]');
+      if (!btn) return;
+      const mode = btn.dataset.rmode;
+      state.relatedMode = mode;
+      state.relatedThreshold = RELATED_MODE_DEFAULTS[mode] ?? 46;
+      syncRelatedFilterUi();
+      executeRelatedSearch({ silent: true, switchScope: false });
+    });
+
+    el.relatedScopeRow.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rscope]');
+      if (!btn) return;
+      state.relatedScope = btn.dataset.rscope;
+      syncRelatedFilterUi();
+      executeRelatedSearch({ silent: true, switchScope: false });
+    });
+
+    let relatedSliderTimer = null;
+    el.relatedThresholdSlider.addEventListener('input', () => {
+      state.relatedThreshold = Number(el.relatedThresholdSlider.value) || 46;
+      el.relatedThresholdValue.textContent = `${state.relatedThreshold}%`;
+      clearTimeout(relatedSliderTimer);
+      relatedSliderTimer = setTimeout(() => {
+        executeRelatedSearch({ silent: true, switchScope: false });
+      }, 110);
     });
   }
 
@@ -3810,13 +3867,8 @@
     el.searchInput.focus();
   });
 
-  el.filterPills.addEventListener('click', (e) => {
-    const pill = e.target.closest('.pill');
-    if (!pill) return;
-    state.filterType = pill.dataset.filter;
-    for (const p of el.filterPills.querySelectorAll('.pill')) {
-      p.classList.toggle('active', p === pill);
-    }
+  el.filterSelect.addEventListener('change', () => {
+    state.filterType = el.filterSelect.value || 'all';
     onSearchOrFilterChanged();
   });
 
@@ -3845,18 +3897,6 @@
     }
   });
 
-  el.viewModeSwitch.addEventListener('click', (e) => {
-    const btn = e.target.closest('.seg-btn');
-    if (!btn) return;
-    state.viewMode = btn.dataset.mode;
-    syncViewModeUi();
-    if (state.viewMode === 'doc') {
-      loadAndRenderDocument(false);
-    } else {
-      renderGallery(true);
-    }
-  });
-
   el.clearSubfolderBtn.addEventListener('click', () => {
     selectProject(state.selectedProject, '', 'gallery');
   });
@@ -3868,25 +3908,25 @@
     renderGallery(true);
   });
 
-  el.groupByFolderToggle.addEventListener('change', () => {
-    state.groupByFolder = el.groupByFolderToggle.checked;
+  el.groupSelect.addEventListener('change', () => {
+    state.groupByFolder = el.groupSelect.value === 'folder';
     rebuildFilteredAssets();
     renderGallery(true);
   });
 
-  el.densitySwitch.addEventListener('click', (e) => {
-    const btn = e.target.closest('.seg-btn');
-    if (!btn || !DENSITY_PRESETS[btn.dataset.density]) return;
-    state.cardDensity = btn.dataset.density;
+  el.densitySelect.addEventListener('change', () => {
+    const val = el.densitySelect.value;
+    if (!DENSITY_PRESETS[val]) return;
+    state.cardDensity = val;
     writeLocalPref('meishu_density', state.cardDensity);
     applyLocalGalleryPrefs();
     renderGallery(true);
   });
 
-  el.galleryBgSwatches.addEventListener('click', (e) => {
-    const btn = e.target.closest('.swatch-btn');
-    if (!btn || !btn.dataset.gbg) return;
-    state.galleryBg = btn.dataset.gbg;
+  el.galleryBgSelect.addEventListener('change', () => {
+    const val = el.galleryBgSelect.value;
+    if (!val) return;
+    state.galleryBg = val;
     writeLocalPref('meishu_gbg', state.galleryBg);
     applyLocalGalleryPrefs();
   });
@@ -3974,6 +4014,7 @@
       el.contextMenu.classList.add('hidden');
       closeLibraryPopover();
       closeColorPopover();
+      closeRelatedPopover();
       return;
     }
 
@@ -3993,7 +4034,19 @@
       } else if (lower === 'g') {
         e.preventDefault();
         togglePixelGrid();
+      } else if (lower === 'r' && state.selectedAssetId) {
+        e.preventDefault();
+        const targetId = state.selectedAssetId;
+        closeLightbox();
+        findRelatedCharacters(targetId);
       }
+      return;
+    }
+
+    // Outside lightbox: R finds related characters for selected asset
+    if (!isTypingInField() && !e.ctrlKey && !e.altKey && !e.metaKey && lower === 'r' && state.selectedAssetId) {
+      e.preventDefault();
+      findRelatedCharacters(state.selectedAssetId);
       return;
     }
 
@@ -4021,6 +4074,7 @@
       if (!state.previewCollapsed && state.selectedAssetId) applyPreviewTransform(false);
       if (state.lightboxOpen) applyPreviewTransform(true);
       if (!el.colorPopover.classList.contains('hidden')) positionColorPopover();
+      if (el.relatedPopover && !el.relatedPopover.classList.contains('hidden')) positionRelatedPopover();
     }, 60);
   });
 
@@ -4133,6 +4187,7 @@
   async function boot() {
     initWindowChromeControls();
     initColorFilterControls();
+    initRelatedCharacterControls();
     applyLocalGalleryPrefs();
     syncSmartKeyControls();
     syncAnimPauseUi();
@@ -4145,9 +4200,15 @@
         state.colorIndex = data.colorIndexStatus;
         updateColorIndexProgressUi();
       }
-      selectProject('__root__', '', data.snapshot.hasRootDoc ? 'doc' : 'gallery');
+      if (data.visualIndexStatus) {
+        state.visualIndex = data.visualIndexStatus;
+        updateVisualIndexProgressUi();
+      }
+      const firstProj = (data.snapshot.projects || [])[0];
+      selectProject(firstProj ? (firstProj.key || firstProj.name) : '__root__', '');
     } catch (err) {
-      el.docContent.innerHTML = `<div class="empty-state">初始化失败：${escapeHtml(err.message)}</div>`;
+      el.galleryEmptyState.textContent = `初始化失败：${err.message}`;
+      el.galleryEmptyState.classList.remove('hidden');
     }
   }
 

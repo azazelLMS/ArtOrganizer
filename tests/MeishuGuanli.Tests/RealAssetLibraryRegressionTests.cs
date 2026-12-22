@@ -50,7 +50,6 @@ public class RealAssetLibraryRegressionTests
             // 2. Default scan (hidden & ignored dirs skipped; baseline >= 646 images across >= 11 projects including meishuguanli-icon)
             var defaultSnap = scanner.Scan(RealAssetRoot, showHiddenDirectories: false, ignored);
             Assert.True(defaultSnap.Exists);
-            Assert.True(defaultSnap.HasRootDoc);
             Assert.True(defaultSnap.TotalImages >= 646, $"Expected >= 646 images, got {defaultSnap.TotalImages}");
             Assert.Equal(defaultSnap.TotalImages, defaultSnap.Assets.Count);
             Assert.Equal(defaultSnap.TotalImages, defaultSnap.FormatCounts.Values.Sum());
@@ -75,7 +74,7 @@ public class RealAssetLibraryRegressionTests
             Assert.DoesNotContain(defaultSnap.Projects, p => p.Name == "游戏动画-长期记忆");
             Assert.True(defaultSnap.Projects.Count >= 11, $"Expected >= 11 projects, got {defaultSnap.Projects.Count}");
 
-            _output.WriteLine($"Default scan: {defaultSnap.TotalImages} images in {defaultSnap.ScanElapsedMs} ms, {defaultSnap.TotalDocumented} documented");
+            _output.WriteLine($"Default scan: {defaultSnap.TotalImages} images in {defaultSnap.ScanElapsedMs} ms");
 
             // 3. Show-hidden scan (includes hidden .jump-raw.forge-cli-.../reference-1.png)
             var fullSnap = scanner.Scan(RealAssetRoot, showHiddenDirectories: true, ignored);
@@ -115,68 +114,10 @@ public class RealAssetLibraryRegressionTests
             Assert.True(wheelSlashGif!.IsAnimated);
             Assert.Equal(6, wheelSlashGif.FrameCount);
 
-            // 7. Verify root and project 图片说明.md render cleanly
-            var rootDoc = MarkdownService.RenderDocument(defaultSnap.RootDocPath!, "__root__", isRootDoc: true, defaultSnap, null);
-            Assert.True(rootDoc.HasDoc);
-            Assert.Contains("deep-blue-map", rootDoc.Html);
-            Assert.Contains("open-folder-view", rootDoc.Html);
+            // 7. Verify all projects auto-indexed with image counts
+            Assert.All(defaultSnap.Projects, p => Assert.True(p.ImageCount > 0));
 
-            var documentedProjects = defaultSnap.Projects.Where(p => p.HasDoc).ToList();
-            Assert.True(documentedProjects.Count >= 6, $"Expected >= 6 documented projects, got {documentedProjects.Count}");
-
-            foreach (var proj in documentedProjects)
-            {
-                var doc = MarkdownService.RenderDocument(proj.DocPath!, proj.Name, isRootDoc: false, defaultSnap, proj.Name);
-                Assert.True(doc.HasDoc);
-                Assert.False(string.IsNullOrWhiteSpace(doc.Html));
-                _output.WriteLine($"Doc {proj.Name}: encoding={doc.EncodingName}, imgs={doc.EmbeddedImageCount}, links={doc.ResolvedLinkCount}, broken={doc.BrokenLinkCount}");
-                foreach (System.Text.RegularExpressions.Match bm in System.Text.RegularExpressions.Regex.Matches(doc.Html, @"broken-chip""[^>]*><span class=""chip-text"">([^<]+)</span>"))
-                {
-                    _output.WriteLine($"   broken: {bm.Groups[1].Value}");
-                }
-
-                if (proj.Name == "player-crystal")
-                {
-                    // Known historical broken link D:\bao li\game\Assets\Resources\Art\Player\shoot-instant.png
-                    Assert.True(doc.BrokenLinkCount >= 1);
-                    Assert.Contains("broken-chip", doc.Html);
-                }
-                if (proj.Name == "red-knight-v3")
-                {
-                    // Headerless table at lines 81-83 must resolve all-pursuer-versions.png & gifs
-                    Assert.Contains("all-pursuer-versions.png", doc.Html);
-                    Assert.Contains("all-pursuer-walk-animations.gif", doc.Html);
-                }
-                if (proj.Name == "deep-blue-map")
-                {
-                    // Brace expansion platform-{left,mid,right}-raw.png & external link
-                    Assert.Contains("platform-left-raw.png", doc.Html);
-                    Assert.Contains("platform-mid-raw.png", doc.Html);
-                    Assert.Contains("platform-right-raw.png", doc.Html);
-                    Assert.Contains("data-action=\"open-external\"", doc.Html);
-                }
-                if (proj.Name == "small-mob-blue")
-                {
-                    // Double brace cartesian expansion {A_ice_bright,...}-{32,200}.png
-                    Assert.Contains("A_ice_bright-32.png", doc.Html);
-                    Assert.Contains("D_neon_violet-200.png", doc.Html);
-                    Assert.Contains("grunt-ice-walk-32.png", doc.Html);
-                }
-                if (proj.Name == "red-knight-wheel")
-                {
-                    // Suffix shorthands -480x270.png, -18c.png, -whitebg.png
-                    Assert.Contains("all-on-map-scythe-480x270.png", doc.Html);
-                    Assert.Contains("red-knight-wheel-muscular-leg-game-44px-18c.png", doc.Html);
-                    Assert.Contains("compare-01c-vs-01g-whitebg.png", doc.Html);
-                }
-            }
-
-            // 8. Verify undocumented legacy projects have HasDoc == false and auto-completed metadata
-            var undocumentedProjects = defaultSnap.Projects.Where(p => !p.HasDoc).ToList();
-            Assert.True(undocumentedProjects.Count >= 5, $"Expected >= 5 undocumented projects, got {undocumentedProjects.Count}");
-            Assert.All(undocumentedProjects, p => Assert.True(p.ImageCount > 0));
-
-            // 9. Verify ThumbnailService on small pixel sprite, animated WebP, and large static PNG
+            // 8. Verify ThumbnailService on small pixel sprite, animated WebP, and large static PNG
             using var controller = new AssetAppController(tempDataDir);
             controller.InitializeAndScan();
 

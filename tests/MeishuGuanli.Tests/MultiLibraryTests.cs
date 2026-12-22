@@ -94,8 +94,6 @@ public class MultiLibraryTests
 
         try
         {
-            File.WriteAllText(Path.Combine(libA, "图片说明.md"), "# Root A\n`projA/` 说明A");
-            File.WriteAllText(Path.Combine(libB, "图片说明.md"), "# Root B\n`projB/` 说明B");
             File.WriteAllBytes(Path.Combine(libA, "projA", "a.png"), CreateMinimalPngBytes(16, 16));
             File.WriteAllBytes(Path.Combine(libB, "projB", "b.png"), CreateMinimalPngBytes(24, 24));
 
@@ -122,29 +120,6 @@ public class MultiLibraryTests
             var snap2 = r2.GetProperty("result").GetProperty("snapshot");
             Assert.Equal(2, snap2.GetProperty("libraries").GetArrayLength());
             Assert.Equal(2, snap2.GetProperty("totalImages").GetInt32());
-
-            // Combined __root__ doc renders both sections
-            var docCombined = JsonDocument.Parse(await controller.HandleRpcJsonAsync(JsonSerializer.Serialize(new
-            {
-                id = "3",
-                method = "getDocument",
-                @params = new { targetKey = "__root__" }
-            }))).RootElement;
-            string htmlCombined = docCombined.GetProperty("result").GetProperty("html").GetString()!;
-            Assert.Contains("multi-root-doc-section", htmlCombined);
-            Assert.Contains("Root A", htmlCombined);
-            Assert.Contains("Root B", htmlCombined);
-
-            // Specific root doc via __root__|<rootPath>
-            var docB = JsonDocument.Parse(await controller.HandleRpcJsonAsync(JsonSerializer.Serialize(new
-            {
-                id = "4",
-                method = "getDocument",
-                @params = new { targetKey = $"__root__|{libB}" }
-            }))).RootElement;
-            string htmlB = docB.GetProperty("result").GetProperty("html").GetString()!;
-            Assert.Contains("Root B", htmlB);
-            Assert.DoesNotContain("Root A", htmlB);
 
             // setActiveLibraries back to [libB]
             var r5 = JsonDocument.Parse(await controller.HandleRpcJsonAsync(JsonSerializer.Serialize(new

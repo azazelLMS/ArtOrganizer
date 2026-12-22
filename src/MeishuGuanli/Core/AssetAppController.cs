@@ -20,6 +20,7 @@ public sealed class AssetAppController : IDisposable
     public AppSettingsStore SettingsStore { get; }
     public ThumbnailService Thumbnails { get; }
     public ColorIndexService ColorIndex { get; }
+    public VisualIndexService VisualIndex { get; }
     public AppSettings Settings { get; private set; }
     public LibrarySnapshot CurrentSnapshot { get; private set; }
 
@@ -29,17 +30,20 @@ public sealed class AssetAppController : IDisposable
 
     public event Action<LibrarySnapshot>? SnapshotUpdated;
     public event Action<ColorIndexBatchUpdate>? ColorIndexUpdated;
+    public event Action<VisualIndexStatus>? VisualIndexUpdated;
 
     public AssetAppController(string? customDataDir = null)
     {
         SettingsStore = new AppSettingsStore(customDataDir);
         Thumbnails = new ThumbnailService(SettingsStore.ThumbnailCacheDirectory);
         ColorIndex = new ColorIndexService(SettingsStore.ColorCacheFilePath);
+        VisualIndex = new VisualIndexService(SettingsStore.VisualCacheFilePath);
         Settings = SettingsStore.Load();
         CurrentSnapshot = new LibrarySnapshot { RootPath = Settings.ActiveLibraryPath };
 
         _watcher.LibraryChanged += OnWatcherLibraryChanged;
         ColorIndex.BatchUpdated += OnColorIndexBatchUpdated;
+        VisualIndex.StatusUpdated += OnVisualIndexStatusUpdated;
     }
 
     public LibrarySnapshot InitializeAndScan()
@@ -65,6 +69,7 @@ public sealed class AssetAppController : IDisposable
             CurrentSnapshot = snapshot;
         }
         ColorIndex.ScheduleIndexing(snapshot);
+        VisualIndex.ScheduleIndexing(snapshot);
         return snapshot;
     }
 
@@ -97,6 +102,18 @@ public sealed class AssetAppController : IDisposable
         try
         {
             ColorIndexUpdated?.Invoke(update);
+        }
+        catch
+        {
+            // Non-fatal
+        }
+    }
+
+    private void OnVisualIndexStatusUpdated(VisualIndexStatus status)
+    {
+        try
+        {
+            VisualIndexUpdated?.Invoke(status);
         }
         catch
         {
@@ -190,6 +207,7 @@ public sealed class AssetAppController : IDisposable
                         settings = Settings,
                         snapshot = CurrentSnapshot,
                         colorIndexStatus = ColorIndex.GetStatus(),
+                        visualIndexStatus = VisualIndex.GetStatus(),
                         dataDirectory = SettingsStore.DataDirectory,
                         isPortableMode = SettingsStore.IsPortableMode
                     };
@@ -332,12 +350,6 @@ public sealed class AssetAppController : IDisposable
                 return new { ok = true };
             }
 
-            case "getDocument":
-            {
-                string targetKey = GetStringArg(args, "targetKey");
-                return await Task.Run(() => RenderDocumentForTarget(targetKey)).ConfigureAwait(false);
-            }
-
             case "locateFile":
             {
                 string path = ResolvePathArg(args);
@@ -378,7 +390,73 @@ public sealed class AssetAppController : IDisposable
             {
                 string? projectKey = GetOptionalStringArg(args, "projectKey");
                 ColorIndex.PrioritizeProject(projectKey);
+                VisualIndex.PrioritizeProject(projectKey);
                 return new { ok = true };
+            }
+
+            case "getVisualIndexStatus":
+            {
+                return new { status = VisualIndex.GetStatus() };
+            }
+
+            case "findRelatedCharacters":
+            {
+                string assetId = GetStringArg(args, "assetId");
+                string mode = RelatedCharacterMatcher.NormalizeMode(GetOptionalStringArg(args, "mode"));
+                string scope = RelatedCharacterMatcher.NormalizeScope(GetOptionalStringArg(args, "scope"));
+                int? thresholdPct = null;
+                if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("threshold", out var thEl) && thEl.TryGetInt32(out int thVal))
+                    thresholdPct = Math.Clamp(thVal, 20, 95);
+                int limit = 300;
+                if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("limit", out var limEl) && limEl.TryGetInt32(out int limVal))
+                    limit = Math.Clamp(limVal, 10, 2000);
+
+                LibrarySnapshot snap;
+                AssetItem? source;
+                lock (_stateLock)
+                {
+                    snap = CurrentSnapshot;
+                    snap.AssetsById.TryGetValue(assetId, out source);
+                }
+                if (source is null)
+                    throw new KeyNotFoundException("未找到源图片资产");
+
+                // Ensure the source asset has visual features (and palette if missing) right away
+                var srcFeat = await VisualIndex.GetOrExtractAsync(source).ConfigureAwait(false);
+                if (source.Palette is null && !string.Equals(source.Format, "WEBP", StringComparison.OrdinalIgnoreCase))
+                {
+                    var extractedPal = await ColorPaletteExtractor.ExtractFromFileAsync(source.AbsolutePath).ConfigureAwait(false);
+                    if (extractedPal is not null)
+                        ColorIndex.SaveExternalPalettes(snap, [(source.Id, extractedPal)]);
+                }
+
+                // Prioritize source project for remaining background visual indexing
+                VisualIndex.PrioritizeProject(source.ProjectKey);
+                ColorIndex.PrioritizeProject(source.ProjectKey);
+
+                var matches = await Task.Run(() =>
+                    RelatedCharacterMatcher.FindRelated(
+                        snap,
+                        source,
+                        srcFeat,
+                        a => VisualIndex.TryGetCached(a),
+                        mode,
+                        scope,
+                        thresholdPct,
+                        limit)).ConfigureAwait(false);
+
+                var vStatus = VisualIndex.GetStatus();
+                return new RelatedCharacterResult
+                {
+                    SourceAssetId = source.Id,
+                    Mode = mode,
+                    Scope = scope,
+                    ThresholdPct = thresholdPct ?? RelatedCharacterMatcher.GetDefaultThresholdPct(mode),
+                    VisualIndexed = vStatus.Indexed,
+                    VisualTotal = vStatus.Total,
+                    IsVisualIndexing = vStatus.IsIndexing,
+                    Matches = matches
+                };
             }
 
             case "getColorIndexStatus":
@@ -450,102 +528,6 @@ public sealed class AssetAppController : IDisposable
         }
     }
 
-    private RenderedDocumentResult RenderDocumentForTarget(string targetKey)
-    {
-        LibrarySnapshot snap;
-        lock (_stateLock)
-        {
-            snap = CurrentSnapshot;
-        }
-
-        if (string.Equals(targetKey, "__root__", StringComparison.Ordinal))
-        {
-            if (snap.Libraries.Count <= 1)
-            {
-                if (snap.HasRootDoc && snap.RootDocPath is not null)
-                    return MarkdownService.RenderDocument(snap.RootDocPath, "__root__", isRootDoc: true, snap, projectName: null);
-                return new RenderedDocumentResult { TargetKey = "__root__", HasDoc = false };
-            }
-
-            // Combined multi-root view: render each root library's section separated cleanly
-            var documentedLibs = snap.Libraries.Where(l => l.HasRootDoc && l.RootDocPath is not null).ToList();
-            if (documentedLibs.Count == 0)
-                return new RenderedDocumentResult { TargetKey = "__root__", HasDoc = false };
-
-            var sb = new StringBuilder();
-            int resolved = 0, broken = 0, embedded = 0;
-            RenderedDocumentResult? firstDoc = null;
-
-            foreach (var lib in snap.Libraries)
-            {
-                string safeName = System.Net.WebUtility.HtmlEncode(lib.Name);
-                string safeRoot = System.Net.WebUtility.HtmlEncode(lib.RootPath);
-                string rootKey = System.Net.WebUtility.HtmlEncode($"__root__|{lib.RootPath}");
-
-                sb.AppendLine($"<section class=\"multi-root-doc-section\">");
-                sb.AppendLine($"<div class=\"multi-root-doc-header\">");
-                sb.AppendLine($"  <div class=\"multi-root-doc-title\"><strong>{safeName}</strong><span class=\"mono\">{safeRoot}</span></div>");
-                sb.AppendLine($"  <div class=\"multi-root-doc-actions\">");
-                sb.AppendLine($"    <span class=\"meta-pill tabular\">{lib.ImageCount} 张</span>");
-                if (lib.HasRootDoc && lib.RootDocPath is not null)
-                {
-                    string safeDocPath = System.Net.WebUtility.HtmlEncode(lib.RootDocPath);
-                    sb.AppendLine($"    <button type=\"button\" class=\"mini-btn\" data-action=\"locate-file\" data-abs-path=\"{safeDocPath}\">定位说明</button>");
-                }
-                sb.AppendLine($"    <button type=\"button\" class=\"mini-btn\" data-action=\"open-folder\" data-abs-path=\"{safeRoot}\">打开目录</button>");
-                sb.AppendLine($"  </div>");
-                sb.AppendLine($"</div>");
-
-                if (lib.HasRootDoc && lib.RootDocPath is not null)
-                {
-                    var doc = MarkdownService.RenderDocument(lib.RootDocPath, $"__root__|{lib.RootPath}", isRootDoc: true, snap, projectName: null);
-                    firstDoc ??= doc;
-                    resolved += doc.ResolvedLinkCount;
-                    broken += doc.BrokenLinkCount;
-                    embedded += doc.EmbeddedImageCount;
-                    sb.AppendLine(doc.Html);
-                }
-                else
-                {
-                    sb.AppendLine($"<p class=\"multi-root-nodoc\">该根目录暂无 图片说明.md（已自动扫描 {lib.ProjectCount} 个项目、{lib.ImageCount} 张图片）。</p>");
-                }
-
-                sb.AppendLine("</section>");
-            }
-
-            return new RenderedDocumentResult
-            {
-                TargetKey = "__root__",
-                HasDoc = true,
-                DocPath = null,
-                DocFileName = $"联合总索引 ({snap.Libraries.Count} 个目录)",
-                EncodingName = firstDoc?.EncodingName ?? "UTF-8",
-                Html = sb.ToString(),
-                ResolvedLinkCount = resolved,
-                BrokenLinkCount = broken,
-                EmbeddedImageCount = embedded
-            };
-        }
-
-        const string rootPrefix = "__root__|";
-        if (targetKey.StartsWith(rootPrefix, StringComparison.Ordinal))
-        {
-            string rootPath = targetKey[rootPrefix.Length..];
-            var lib = snap.Libraries.FirstOrDefault(l => string.Equals(l.RootPath, rootPath, StringComparison.OrdinalIgnoreCase));
-            if (lib is null || !lib.HasRootDoc || lib.RootDocPath is null)
-                return new RenderedDocumentResult { TargetKey = targetKey, HasDoc = false };
-
-            return MarkdownService.RenderDocument(lib.RootDocPath, targetKey, isRootDoc: true, snap, projectName: null);
-        }
-
-        var proj = snap.Projects.FirstOrDefault(p => string.Equals(p.Key, targetKey, StringComparison.OrdinalIgnoreCase))
-                   ?? snap.Projects.FirstOrDefault(p => string.Equals(p.Name, targetKey, StringComparison.OrdinalIgnoreCase));
-        if (proj is null || !proj.HasDoc || proj.DocPath is null)
-            return new RenderedDocumentResult { TargetKey = targetKey, HasDoc = false };
-
-        return MarkdownService.RenderDocument(proj.DocPath, proj.Key, isRootDoc: false, snap, proj.Name);
-    }
-
     private string ResolvePathArg(JsonElement args)
     {
         string? assetId = GetOptionalStringArg(args, "assetId");
@@ -609,5 +591,7 @@ public sealed class AssetAppController : IDisposable
         _watcher.Dispose();
         ColorIndex.BatchUpdated -= OnColorIndexBatchUpdated;
         ColorIndex.Dispose();
+        VisualIndex.StatusUpdated -= OnVisualIndexStatusUpdated;
+        VisualIndex.Dispose();
     }
 }

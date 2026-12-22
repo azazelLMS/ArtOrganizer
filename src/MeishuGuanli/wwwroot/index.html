@@ -105,7 +105,7 @@
         <div class="center-header">
           <div class="center-title-group">
             <div class="center-title-row">
-              <h1 id="currentViewTitle">根目录总览</h1>
+              <h1 id="currentViewTitle">全部图片</h1>
               <span id="currentViewMeta" class="meta-pill tabular"></span>
               <div id="subfolderBreadcrumb" class="breadcrumb hidden">
                 <span id="subfolderBreadcrumbText"></span>
@@ -117,32 +117,49 @@
             <div id="currentViewSubtitle" class="center-subtitle"></div>
           </div>
 
-          <div class="center-controls">
-            <div class="segmented" id="viewModeSwitch" role="tablist" aria-label="视图模式">
-              <button type="button" class="seg-btn active" data-mode="doc" role="tab" aria-selected="true">
-                <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
-                <span>文档视图</span>
-              </button>
-              <button type="button" class="seg-btn" data-mode="gallery" role="tab" aria-selected="false">
-                <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
-                <span>网格画廊</span>
-              </button>
-            </div>
-          </div>
+          <div class="center-controls"></div>
         </div>
 
         <!-- Row 2: Filter & Gallery Controls Strip -->
         <div class="filter-strip">
           <div class="filter-left">
-            <div class="filter-pills" id="filterPills" role="group" aria-label="资产类型筛选">
-              <button type="button" class="pill active" data-filter="all">全部</button>
-              <button type="button" class="pill" data-filter="PNG">PNG</button>
-              <button type="button" class="pill" data-filter="GIF">GIF</button>
-              <button type="button" class="pill" data-filter="WEBP">WebP</button>
-              <button type="button" class="pill" data-filter="animated">仅动图</button>
-              <button type="button" class="pill" data-filter="JPG">JPG</button>
-              <button type="button" class="pill" data-filter="documented">已登记</button>
-            </div>
+            <select id="filterSelect" class="select-input compact" title="按格式或动图筛选" aria-label="格式筛选">
+              <option value="all">全部格式</option>
+              <option value="PNG">PNG</option>
+              <option value="GIF">GIF</option>
+              <option value="WEBP">WebP</option>
+              <option value="JPG">JPG</option>
+              <option value="animated">仅动图</option>
+            </select>
+
+            <select id="sortSelect" class="select-input compact" title="排序方式" aria-label="排序方式">
+              <option value="name">按名称</option>
+              <option value="related">按角色相关度</option>
+              <option value="color">按色彩匹配</option>
+              <option value="mtime">按修改时间</option>
+              <option value="pixels">按像素尺寸</option>
+              <option value="size">按文件体积</option>
+            </select>
+
+            <select id="groupSelect" class="select-input compact" title="分组显示" aria-label="分组方式">
+              <option value="flat">不分组</option>
+              <option value="folder">按子目录分组</option>
+            </select>
+
+            <select id="densitySelect" class="select-input compact" title="画廊卡片大小" aria-label="卡片大小">
+              <option value="compact">紧凑卡片</option>
+              <option value="standard" selected>标准卡片</option>
+              <option value="large">大卡片</option>
+            </select>
+
+            <select id="galleryBgSelect" class="select-input compact" title="画廊缩略图底色" aria-label="缩略图底色">
+              <option value="default">暗色底</option>
+              <option value="checker">棋盘格</option>
+              <option value="deep-blue">深蓝底</option>
+              <option value="light">亮白底</option>
+            </select>
+
+            <div class="strip-divider" aria-hidden="true"></div>
 
             <div class="color-filter-wrap">
               <button id="colorFilterBtn" type="button" class="pill color-filter-btn" title="按主色调筛选相似素材（对标 Eagle 颜色筛选）" aria-haspopup="true" aria-expanded="false">
@@ -154,50 +171,22 @@
                 </span>
               </button>
             </div>
-          </div>
 
-          <div id="galleryControls" class="gallery-controls hidden">
-            <select id="sortSelect" class="select-input compact" title="排序方式">
-              <option value="name">按名称</option>
-              <option value="color">按色彩匹配</option>
-              <option value="mtime">按修改时间</option>
-              <option value="pixels">按像素尺寸</option>
-              <option value="size">按文件体积</option>
-            </select>
-
-            <label class="toggle-wrap compact" title="按子目录分组显示">
-              <input id="groupByFolderToggle" type="checkbox" />
-              <span>分组</span>
-            </label>
-
-            <div class="strip-divider" aria-hidden="true"></div>
-
-            <div class="segmented compact" id="densitySwitch" title="画廊卡片密度">
-              <button type="button" class="seg-btn" data-density="compact">紧凑</button>
-              <button type="button" class="seg-btn active" data-density="standard">标准</button>
-              <button type="button" class="seg-btn" data-density="large">大图</button>
-            </div>
-
-            <div class="gallery-bg-wrap">
-              <span class="gallery-bg-label">底色</span>
-              <div class="gallery-bg-group" id="galleryBgSwatches" title="画廊缩略图底色">
-                <button type="button" class="swatch-btn active" data-gbg="default" title="中性暗底 #111214" aria-label="中性暗底"><span class="swatch sw-graphite"></span></button>
-                <button type="button" class="swatch-btn" data-gbg="checker" title="透明棋盘格" aria-label="透明棋盘格"><span class="swatch sw-checker"></span></button>
-                <button type="button" class="swatch-btn" data-gbg="deep-blue" title="深蓝 #0e2146" aria-label="深蓝底色"><span class="swatch sw-blue"></span></button>
-                <button type="button" class="swatch-btn" data-gbg="light" title="亮白 #f5f7fa（专查紫边残影）" aria-label="亮白底色"><span class="swatch sw-light"></span></button>
-              </div>
+            <div class="related-filter-wrap hidden" id="relatedFilterWrap">
+              <button id="relatedFilterBtn" type="button" class="pill related-filter-btn active" title="点击调整相关角色匹配模式、范围与阈值" aria-haspopup="true" aria-expanded="false">
+                <img id="relatedFilterThumb" class="related-filter-thumb pixel-crisp" alt="" />
+                <span id="relatedFilterLabel">相关角色</span>
+                <span id="relatedFilterCountBadge" class="color-filter-tol tabular">0</span>
+                <span id="relatedFilterClearBtn" class="color-filter-clear" role="button" tabindex="-1" title="清除相关角色筛选" aria-label="清除相关角色筛选">
+                  <svg class="ico" width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+                </span>
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- Document View -->
-        <section id="docView" class="doc-view">
-          <div id="docSummaryBar" class="doc-summary-bar hidden"></div>
-          <article id="docContent" class="md-content"></article>
-        </section>
-
         <!-- Virtual Gallery View -->
-        <section id="galleryView" class="gallery-view hidden" data-gbg="default">
+        <section id="galleryView" class="gallery-view" data-gbg="default">
           <div id="gallerySummaryBanner" class="gallery-summary-banner hidden"></div>
           <div id="galleryScrollContainer" class="gallery-scroll">
             <div id="galleryVirtualSpacer" class="gallery-virtual-spacer">
@@ -328,6 +317,10 @@
               <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/></svg>
               <span>定位文件</span>
             </button>
+            <button id="actFindRelatedBtn" type="button" class="btn btn-secondary" title="一键跨目录查找同角色 / 同配色 / 换色变体素材 (R)">
+              <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="5.5" r="2.5"/><path d="M2.5 13c0-2.1 1.8-3.5 4-3.5s4 1.4 4 3.5"/><circle cx="11.75" cy="6.25" r="1.75"/><path d="M10.8 10.2c1.6.2 2.9 1.2 2.9 2.8"/></svg>
+              <span>找相关角色</span>
+            </button>
             <button id="actOpenFolderBtn" type="button" class="btn btn-secondary" title="打开所在文件夹">
               <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5H13a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-8z"/></svg>
               <span>打开目录</span>
@@ -355,10 +348,6 @@
           <!-- Metadata Card -->
           <div class="meta-card">
             <div class="meta-filename" id="metaFileName"></div>
-            <div id="metaDocDesc" class="meta-doc-desc hidden">
-              <svg class="ico meta-doc-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
-              <span id="metaDocDescText"></span>
-            </div>
             <div id="metaDecodeError" class="meta-decode-error hidden"></div>
             <div id="metaPaletteSection" class="meta-palette hidden">
               <div class="meta-palette-header">
@@ -447,6 +436,11 @@
 
         <span id="lbZoomReadout" class="zoom-readout tabular">适应</span>
 
+        <button id="lbFindRelatedBtn" type="button" class="btn btn-secondary compact-btn" title="一键查找相关角色图片 (R)">
+          <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="5.5" r="2.5"/><path d="M2.5 13c0-2.1 1.8-3.5 4-3.5s4 1.4 4 3.5"/><circle cx="11.75" cy="6.25" r="1.75"/><path d="M10.8 10.2c1.6.2 2.9 1.2 2.9 2.8"/></svg>
+          <span>找相关</span>
+        </button>
+
         <button id="lbLocateBtn" type="button" class="btn btn-primary compact-btn" title="在资源管理器中定位文件">
           <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="4.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/><circle cx="8" cy="8" r="1.2" fill="currentColor" stroke="none"/></svg>
           <span>定位文件</span>
@@ -470,10 +464,6 @@
       <div class="stage-status-group">
         <span id="lbSmartKeyStatusBadge" class="key-status-badge hidden"></span>
         <span id="lbAnimPausedBadge" class="anim-paused-badge hidden" title="按住 Ctrl 瞬时暂停（松开恢复），点击暂停按钮可锁定暂停"><span class="paused-dot"></span>已暂停</span>
-      </div>
-      <div id="lbFooterDescWrap" class="lb-footer-desc hidden">
-        <svg class="ico" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
-        <span id="lbFooterDesc"></span>
       </div>
       <div class="lb-footer-hints">滚轮缩放 · 拖拽平移 · 双击重置 · F 适应 · G 网格 · 按住 Ctrl 暂停 · ←/→ 切换</div>
     </div>
@@ -533,12 +523,65 @@
     </div>
   </div>
 
-  <!-- Hover Thumbnail Tooltip for Document Chips -->
-  <div id="hoverPreview" class="hover-preview hidden">
-    <div class="hover-preview-stage">
-      <img id="hoverPreviewImg" class="pixel-crisp" alt="" />
+  <!-- Related Character Popover -->
+  <div id="relatedPopover" class="related-popover hidden" role="dialog" aria-label="相关角色匹配设置">
+    <div class="color-pop-header">
+      <div class="color-pop-title-group">
+        <span class="color-pop-title">相关角色匹配</span>
+        <span id="relatedPopMatchCount" class="color-pop-count tabular"></span>
+      </div>
+      <button id="relatedPopoverResetBtn" type="button" class="mini-btn">清除</button>
     </div>
-    <div id="hoverPreviewCaption" class="hover-preview-caption tabular"></div>
+
+    <div class="related-pop-source">
+      <div class="related-source-thumb-box">
+        <img id="relatedSourceThumb" class="pixel-crisp" alt="" />
+      </div>
+      <div class="related-source-meta">
+        <div id="relatedSourceName" class="related-source-name"></div>
+        <div id="relatedSourceProject" class="related-source-project"></div>
+      </div>
+    </div>
+
+    <div class="color-pop-section">
+      <div class="related-section-label">匹配模式</div>
+      <div class="related-mode-grid" id="relatedModeGrid" role="group" aria-label="匹配模式">
+        <button type="button" class="related-opt-btn active" data-rmode="balanced" title="融合多色调色板 + 镜像不变轮廓 + 角色词根">综合推荐</button>
+        <button type="button" class="related-opt-btn" data-rmode="visual" title="忽略文件名，纯靠视觉轮廓与多色匹配">仅视觉相似</button>
+        <button type="button" class="related-opt-btn" data-rmode="recolor" title="弱化配色、强化轮廓，查找换皮变体">含换色变体</button>
+        <button type="button" class="related-opt-btn" data-rmode="strict" title="高阈值筛选同套造型、配色与动作帧">严格同套</button>
+      </div>
+    </div>
+
+    <div class="color-pop-section">
+      <div class="related-section-label">查找范围</div>
+      <div class="related-scope-row" id="relatedScopeRow" role="group" aria-label="查找范围">
+        <button type="button" class="related-opt-btn active" data-rscope="all">全部目录</button>
+        <button type="button" class="related-opt-btn" data-rscope="project">仅当前项目</button>
+        <button type="button" class="related-opt-btn" data-rscope="external">排除当前</button>
+      </div>
+    </div>
+
+    <div class="color-pop-section color-tol-section">
+      <div class="color-tol-header">
+        <span>最低相关度</span>
+        <span id="relatedThresholdValue" class="color-tol-value tabular">46%</span>
+      </div>
+      <input id="relatedThresholdSlider" class="color-tol-slider" type="range" min="25" max="90" step="1" value="46" aria-label="相关角色最低匹配度" />
+      <div class="color-tol-scale">
+        <span>宽松 25%</span>
+        <span>均衡</span>
+        <span>严格 90%</span>
+      </div>
+    </div>
+
+    <div id="visualIndexProgress" class="color-index-progress hidden">
+      <div class="color-index-progress-row">
+        <span id="visualIndexProgressText">正在建立视觉轮廓索引...</span>
+        <span id="visualIndexProgressPct" class="tabular">0%</span>
+      </div>
+      <div class="color-index-bar"><div id="visualIndexBarFill" class="color-index-bar-fill"></div></div>
+    </div>
   </div>
 
   <!-- Sidebar Context Menu -->
@@ -550,15 +593,6 @@
     <button type="button" data-ctx="copy-path">
       <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.25"/><path d="M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5a1.25 1.25 0 0 0 1.25 1.25H5.5"/></svg>
       <span>复制目录路径</span>
-    </button>
-    <div class="context-menu-sep" aria-hidden="true"></div>
-    <button type="button" data-ctx="open-doc">
-      <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.25h5.5L13 5.75v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10.5a1 1 0 0 1 1-1z"/><path d="M9.5 2.25v3.5H13M5.5 8.5h5M5.5 11.25h3.5"/></svg>
-      <span>查看文档视图</span>
-    </button>
-    <button type="button" data-ctx="open-gallery">
-      <svg class="ico" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
-      <span>查看网格画廊</span>
     </button>
   </div>
 

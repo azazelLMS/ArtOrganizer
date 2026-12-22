@@ -17,6 +17,7 @@ public sealed class AppSettingsStore
     public string WebView2UserDataFolder { get; }
     public string ThumbnailCacheDirectory { get; }
     public string ColorCacheFilePath { get; }
+    public string VisualCacheFilePath { get; }
     public bool IsPortableMode { get; }
 
     public AppSettingsStore(string? customDataDir = null)
@@ -48,6 +49,7 @@ public sealed class AppSettingsStore
         WebView2UserDataFolder = Path.Combine(DataDirectory, "WebView2");
         ThumbnailCacheDirectory = Path.Combine(DataDirectory, "cache", "thumbs");
         ColorCacheFilePath = Path.Combine(DataDirectory, "cache", "color-index-v1.json");
+        VisualCacheFilePath = Path.Combine(DataDirectory, "cache", "visual-index-v1.json");
         Directory.CreateDirectory(WebView2UserDataFolder);
         Directory.CreateDirectory(ThumbnailCacheDirectory);
     }

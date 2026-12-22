@@ -84,6 +84,7 @@ public partial class MainWindow : Window
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         _controller.SnapshotUpdated += OnControllerSnapshotUpdated;
         _controller.ColorIndexUpdated += OnControllerColorIndexUpdated;
+        _controller.VisualIndexUpdated += OnControllerVisualIndexUpdated;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -555,6 +556,26 @@ public partial class MainWindow : Window
         });
     }
 
+    private void OnControllerVisualIndexUpdated(VisualIndexStatus status)
+    {
+        string payload = JsonSerializer.Serialize(new
+        {
+            @event = "visualIndexUpdated",
+            scanVersion = status.ScanVersion,
+            indexed = status.Indexed,
+            total = status.Total,
+            isIndexing = status.IsIndexing
+        }, AssetAppController.JsonOptions);
+
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!_isDisposed && WebView.CoreWebView2 is not null)
+            {
+                WebView.CoreWebView2.PostWebMessageAsJson(payload);
+            }
+        });
+    }
+
     private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (e.Key == Key.F5)
@@ -629,6 +650,7 @@ public partial class MainWindow : Window
 
         _controller.SnapshotUpdated -= OnControllerSnapshotUpdated;
         _controller.ColorIndexUpdated -= OnControllerColorIndexUpdated;
+        _controller.VisualIndexUpdated -= OnControllerVisualIndexUpdated;
         StateChanged -= MainWindow_StateChanged;
         _hwndSource?.RemoveHook(WndProc);
         _hwndSource = null;
