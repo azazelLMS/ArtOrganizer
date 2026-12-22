@@ -6,11 +6,23 @@
 
 > **[立即下载最新版（Releases）→](https://github.com/azazelLMS/ArtOrganizer/releases)**　｜　独立版双击即用（`62.6 MB`）　·　轻量版仅 **`1.9 MB`**
 
-## 一眼看完它有多好用
+## 一眼看完它有多好用（实机标注截屏）
 
-![ArtOrganizer 功能演示](./assets/demo-preview.gif)
+### 1. 按颜色找图：点一下，同色素材全出来
 
-- ▶ [看 1080p 高清演示视频（46s · 含配音与音效）](./assets/ArtOrganizer-demo-1080p.mp4)
+![按颜色筛选与主色调色板](./assets/guide-01-color-filter.png)
+
+### 2. 一键查找相关角色：散在各文件夹也能全捞出来
+
+![一键查找相关角色图片](./assets/guide-02-related-character.png)
+
+### 3. 左边分类清爽，粉底一键变透明、亮白查紫边
+
+![左侧分类下拉菜单与智能去底](./assets/guide-03-smart-remove-bg.png)
+
+### 4. GIF / 动画 WebP 直接播，按 Ctrl 定住加网格细看
+
+![动图定格与像素网格放大](./assets/guide-04-pixel-grid-freeze.png)
 
 ## 和 Windows 预览 / Eagle 比，强在哪？
 
